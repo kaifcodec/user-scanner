@@ -48,6 +48,7 @@ from user_scanner.core.orchestrator import (
 from user_scanner.core.result import Result, Status
 from user_scanner.core.version import load_local_version
 from user_scanner.core.hudson import run_hudson_scan
+from user_scanner.core.darkradar import run_darkradar_scan
 from user_scanner.utils.update import update_self
 from user_scanner.utils.updater_logic import check_for_updates
 from user_scanner.core.loud_prompt import check_loud_module_permission
@@ -266,6 +267,13 @@ def main():
         action="store_true",
         dest="hudson_scan",
         help="Check for infostealer intelligence using Hudson Rock's API",
+    )
+
+    parser.add_argument(
+        "--darkradar", "--darkradar-scan",
+        action="store_true",
+        dest="darkradar_scan",
+        help="Check for infostealer intelligence using Dark Radar's free API",
     )
 
 
@@ -570,12 +578,13 @@ def main():
     validated_modules = []
     validated_categories = []
 
-    if args.hudson_scan:
+    if args.hudson_scan or args.darkradar_scan:
+        flag = "--hudson" if args.hudson_scan else "--darkradar"
         if args.cross_scan:
-            print(f"{R}[✘] Error: --cross-scan cannot be used with --hudson {X}")
+            print(f"{R}[✘] Error: --cross-scan cannot be used with {flag} {X}")
             sys.exit(1)
         if args.category or args.module:
-            print(f"{R}[✘] Error: --hudson cannot be used with -m or -c {X}")
+            print(f"{R}[✘] Error: {flag} cannot be used with -m or -c {X}")
             print(f"{Y}[i] Use it independently{X}")
             sys.exit(1)
     else:
@@ -629,8 +638,11 @@ def main():
             print(f"\n{Fore.CYAN} Checking username: {shown_target}{Style.RESET_ALL}")
 
 
-        if args.hudson_scan:
-            run_hudson_scan(target, is_email)
+        if args.hudson_scan or args.darkradar_scan:
+            if args.hudson_scan:
+                run_hudson_scan(target, is_email)
+            if args.darkradar_scan:
+                run_darkradar_scan(target, is_email)
             continue
 
 
@@ -694,7 +706,7 @@ def main():
             r.seed_target = target
             
         results.extend(target_results)
-    if args.hudson_scan:
+    if args.hudson_scan or args.darkradar_scan:
         sys.exit(0)
 
     is_pdf_export = args.format == "pdf" or (args.output and args.output.lower().endswith(".pdf"))
