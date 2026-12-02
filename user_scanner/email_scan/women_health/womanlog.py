@@ -38,6 +38,8 @@ async def _check(email: str) -> Result:
                 code = data.get("errorCode") if isinstance(data, dict) else None
                 if code == "INCORRECT_PASSWORD":
                     return Result.taken(url=SHOW_URL)
+                if code == "EMAIL_NOT_VALIDATED":
+                    return Result.taken(url=SHOW_URL)
                 if code == "EMAIL_NOT_FOUND":
                     return Result.available(url=SHOW_URL)
 
