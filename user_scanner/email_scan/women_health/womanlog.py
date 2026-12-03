@@ -1,53 +1,66 @@
 import httpx
 from user_scanner.core.result import Result
 
+URL = "https://www.womanlog.com/womanlogweb/service/sessions_v1"
+SHOW_URL = "https://womanlog.com"
+
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Content-Type": "application/json",
+    "Origin": "https://www.womanlog.com",
+    "Referer": "https://www.womanlog.com/webapp/en/login",
+}
+
 
 async def _check(email: str) -> Result:
-    url = "https://proactiveapp.com/account/login_native_v1"
-    show_url = "https://womanlog.com"
-
     payload = {
         "email": email,
         "password": "dummy_password_xyz123",
-        "package": "com.womanlog",
-        "app_version": "7.3.5",
-        "os": "A",
-    }
-
-    headers = {
-        "User-Agent": "Dalvik/2.1.0 (Linux; U; Android 13; WayDroid x86_64 Device Build/TQ3A.230901.001)",
-        "Accept-Encoding": "gzip",
+        "accountType": "NATIVE",
     }
 
     async with httpx.AsyncClient(http2=True) as client:
         try:
-            response = await client.post(url, data=payload, headers=headers, timeout=6.0)
+            response = await client.post(URL, json=payload, headers=HEADERS, timeout=6.0)
 
             if response.status_code == 429:
-                return Result.error("Rate limited", url=show_url)
+                return Result.error("Rate limited", url=SHOW_URL)
 
-            if response.status_code == 200:
-                data = response.json()
-                error_code = data.get("error_code")
-                if error_code == "INCORRECT_PASSWORD":
-                    return Result.taken(url=show_url)
-                elif error_code == "EMAIL_NOT_FOUND":
-                    return Result.available(url=show_url)
+            # Web endpoint answers 401 for both cases, body tells which.
+            if response.status_code in (200, 401):
+                try:
+                    data = response.json()
+                except ValueError:
+                    return Result.error("Non-JSON response, report it via GitHub issues", url=SHOW_URL)
 
-                return Result.error("Unexpected response body, report it via GitHub issues", url=show_url)
+                code = data.get("errorCode") if isinstance(data, dict) else None
+                if code == "INCORRECT_PASSWORD":
+                    return Result.taken(url=SHOW_URL)
+                if code == "EMAIL_NOT_VALIDATED":
+                    return Result.taken(url=SHOW_URL)   # account exists, just unverified
+                if code == "EMAIL_NOT_FOUND":
+                    return Result.available(url=SHOW_URL)
+
+                return Result.error(
+                    f"Unexpected errorCode {code!r}, report it via GitHub issues",
+                    url=SHOW_URL,
+                )
 
             return Result.error(
                 f"Unexpected response status: {response.status_code}, report it via GitHub issues",
-                url=show_url,
+                url=SHOW_URL,
             )
 
         except Exception as e:
-            return Result.error(e, url=show_url)
+            return Result.error(e, url=SHOW_URL)
 
 
 async def validate_womanlog(email: str) -> Result:
     """
-    WomanLog (ProactiveApp) email validator.
-    Checks login_native_v1 endpoint with form data.
+    WomanLog email validator.
+    Uses web login endpoint sessions_v1 (JSON). INCORRECT_PASSWORD = registered,
+    EMAIL_NOT_FOUND = not registered.
     """
     return await _check(email)
