@@ -350,6 +350,3 @@ We welcome community contributions! Please read our **[Contributing Guidelines](
 ## ⚠️ Disclaimer
 
 This tool is provided strictly for **educational purposes**, **authorized security research**, and **defensive OSINT investigations**. The developers assume no liability and are not responsible for any misuse, unintended consequences, or legal actions resulting from the deployment of this software.
-
-<img width="1633" height="986" alt="rapid-proxy-banner" src="https://github.com/user-attachments/assets/88b71ca6-6235-4586-8337-c94166dcd811" />
-
