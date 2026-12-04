@@ -81,6 +81,18 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 ---
 
 <p align="center">
+  <a href="https://www.rapidproxy.io/?ref=kaifcodec" target="_blank">
+    <img height="250" alt="RapidProxy Banner" src="https://github.com/user-attachments/assets/88b71ca6-6235-4586-8337-c94166dcd811" />
+  </a>
+  <br>
+  <strong><a href="https://www.rapidproxy.io/?ref=kaifcodec" target="_blank">RapidProxy</a> offers 90M+ residential IPs across 195+ countries, with flexible geo-targeting, rotating and sticky sessions, and HTTP(S)/SOCKS5 support. Choose the session type that fits your web data collection workflow, with high-concurrency options available. Residential traffic does not expire. Get 10% off with code <em>RAPID10</em>!</strong>
+  <br>
+  <a href="https://www.rapidproxy.io/?ref=kaifcodec" target="_blank"><strong>Try RapidProxy →</strong></a>
+</p>
+
+---
+
+<p align="center">
   🔍 <strong>Looking for Phone Number OSINT?</strong> Check out our other project <a href="https://github.com/kaifcodec/phonsint"><strong>phonsint</strong></a> to uncover accounts, masked emails, and profile photos with zero SMS alerts. 
   <a href="https://github.com/kaifcodec/phonsint"><strong>Explore phonsint →</strong></a>
 </p>

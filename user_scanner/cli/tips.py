@@ -21,6 +21,8 @@ _BLOCKED_KEYWORDS = (
 WEB_APP_URL = "https://user-scanner.app"
 PROXY_SPONSOR_URL = "https://proxy-seller.com/?partner=A711D0DB08424F5A"
 PROXY_PROMO_CODE = "KAIF15"
+RAPIDPROXY_SPONSOR_URL = "https://www.rapidproxy.io/?ref=kaifcodec"
+RAPIDPROXY_PROMO_CODE = "RAPID10"
 
 
 def print_web_app_tip() -> None:
@@ -56,7 +58,9 @@ def print_proxy_tip(results: Sequence[Result], has_proxy: bool = False) -> None:
         print(
             f"\n{Y}{B}[!] {blocked_count} site(s) were unreachable{RESET} due to regional blocks or rate limits {Y}(403/timeout){RESET}."
             f"\n    {C}{B}Tip:{RESET} Route scans with {G}{B}-P/--proxy-file{RESET} to get verdicts from blocked sites."
-            f"\n    {B}Tested provider:{RESET} {C}{PROXY_SPONSOR_URL}{RESET} (use code {G}{B}{PROXY_PROMO_CODE}{RESET} for {G}{B}15% off{RESET})"
+            f"\n    {B}Tested providers:{RESET}"
+            f"\n      • {C}{PROXY_SPONSOR_URL}{RESET} (use code {G}{B}{PROXY_PROMO_CODE}{RESET} for {G}{B}15% off{RESET})"
+            f"\n      • {C}{RAPIDPROXY_SPONSOR_URL}{RESET} (use code {G}{B}{RAPIDPROXY_PROMO_CODE}{RESET} for {G}{B}10% off{RESET})"
         )
 
 
