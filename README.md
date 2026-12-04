@@ -82,7 +82,7 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 
 <p align="center">
   <a href="https://www.rapidproxy.io/?ref=kaifcodec" target="_blank">
-    <img height="250" alt="RapidProxy Banner" src="docs/assets/rapid-proxy-banner.png" />
+    <img height="250" alt="RapidProxy Banner" src="https://github.com/user-attachments/assets/88b71ca6-6235-4586-8337-c94166dcd811" />
   </a>
   <br>
   <strong><a href="https://www.rapidproxy.io/?ref=kaifcodec" target="_blank">RapidProxy</a> offers 90M+ residential IPs across 195+ countries, with flexible geo-targeting, rotating and sticky sessions, and HTTP(S)/SOCKS5 support. Choose the session type that fits your web data collection workflow, with high-concurrency options available. Residential traffic does not expire. Get 10% off with code <em>RAPID10</em>!</strong>
@@ -350,3 +350,6 @@ We welcome community contributions! Please read our **[Contributing Guidelines](
 ## ⚠️ Disclaimer
 
 This tool is provided strictly for **educational purposes**, **authorized security research**, and **defensive OSINT investigations**. The developers assume no liability and are not responsible for any misuse, unintended consequences, or legal actions resulting from the deployment of this software.
+
+<img width="1633" height="986" alt="rapid-proxy-banner" src="https://github.com/user-attachments/assets/88b71ca6-6235-4586-8337-c94166dcd811" />
+
