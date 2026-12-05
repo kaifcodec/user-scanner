@@ -104,6 +104,7 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 - 🔀 **Cross-Scan & Pivot Engine:** Mines handles, profile links, and exposed email addresses from initial scans, automatically pivoting across secondary target vectors.
 - 🤖 **Model Context Protocol (MCP) Server:** Native AI agent integration for Claude Desktop, Cursor, Antigravity, and LLMs to run autonomous OSINT scans and recursive pivots.
 - 🛡️ **Hudson Rock Infostealer Breach Intel:** Query infostealer malware breach logs using the `--hudson` flag for high-priority target correlation.
+- 🛡️ **Dark Radar Infostealer Intel:** Check whether an email or username appears in infostealer logs using the `--darkradar` flag (free, no API key; masked summary).
 - ⚡ **High-Throughput Parallel Engine:** Powered by `httpx` and `curl_cffi` for maximum concurrency with automated TLS fingerprint impersonation.
 - 🔀 **Permutation & Alias Generator:** Wildcard-based username variation generation to catch typosquatting or alternative aliases.
 - 📂 **Multi-Format Reports:** Automated exports to **PDF** (with profile photos), **JSON**, and **CSV** for pipeline integration.
@@ -187,6 +188,7 @@ Check if a target username or email address has been exposed in **infostealer ma
 ```bash
 user-scanner -u johndoe --hudson             # Username malware log check
 user-scanner -e johndoe@gmail.com --hudson   # Email malware log check
+user-scanner -e johndoe@gmail.com --darkradar   # Email check via Dark Radar
 ```
 
 > 🖼️ *To view output terminal screenshots and visual previews, see **[docs/EXAMPLES.md](docs/EXAMPLES.md)**.*
