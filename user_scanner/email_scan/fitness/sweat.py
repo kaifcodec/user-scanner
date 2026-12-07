@@ -1,42 +1,52 @@
 import httpx
+from user_scanner.core.helpers import get_global_timeout, get_proxy
 from user_scanner.core.result import Result
 
 
 async def _check(email: str) -> Result:
-    url = "https://login.sweat.com/oauth/token"
+    url = "https://auth.sweat.com/login"
     show_url = "https://sweat.com"
 
     payload = {
-        "client_id": "ekN6uujzIgNGOxe8gu6XkmhSyhlnmt31",
-        "scope": "openid email offline_access profile",
-        "username": email,
+        "email": email,
         "password": "dummy_password_xyz123",
-        "grant_type": "http://auth0.com/oauth/grant-type/password-realm",
-        "realm": "Username-Password-Authentication",
+        "client_id": "bnJ1JkobyIfxrmZEq2SZQ3skbua-xxqLXHcCVxa9Kgs",
     }
 
     headers = {
-        "User-Agent": "okhttp/5.3.2",
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Safari/537.36",
         "Accept": "application/json",
-        "Accept-Encoding": "gzip",
-        "Content-Type": "application/json; charset=utf-8",
+        "Content-Type": "application/json",
+        "Origin": "https://app.sweat.com",
+        "Referer": "https://app.sweat.com/",
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with httpx.AsyncClient(
+        http2=True,
+        timeout=get_global_timeout() or 15.0,
+        proxy=get_proxy(),
+    ) as client:
         try:
-            response = await client.post(url, json=payload, headers=headers, timeout=6.0)
+            response = await client.post(url, json=payload, headers=headers)
 
             if response.status_code == 429:
                 return Result.error("Rate limited", url=show_url)
 
-            if response.status_code == 403:
+            if response.status_code == 422:
                 data = response.json()
-                error_desc = str(data.get("error_description", "")).lower()
+                reasons = data.get("reason")
+                if isinstance(reasons, list):
+                    reason_text = " ".join(str(r) for r in reasons).lower()
+                else:
+                    reason_text = str(reasons or "").lower()
 
-                if "password is incorrect" in error_desc:
+                if "password is incorrect" in reason_text:
                     return Result.taken(url=show_url)
 
-                if "couldn’t find an account" in error_desc or "couldn't find an account" in error_desc:
+                if (
+                    "couldn’t find an account" in reason_text
+                    or "couldn't find an account" in reason_text
+                ):
                     return Result.available(
                         reason="Target may have an OAuth-only registered account (Apple, Google, or Facebook)",
                         url=show_url,
@@ -54,6 +64,6 @@ async def _check(email: str) -> Result:
 async def validate_sweat(email: str) -> Result:
     """
     Sweat fitness app email validator.
-    Checks Auth0 password-realm oauth token endpoint with a dummy password.
+    Checks the Sweat web authentication endpoint with a dummy password.
     """
     return await _check(email)
