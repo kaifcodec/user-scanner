@@ -93,6 +93,18 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 ---
 
 <p align="center">
+  <a href="https://www.swiftproxy.net/?ref=kaifcodec" target="_blank">
+    <img width="670" style="max-width: 100%; height: auto;" alt="Swiftproxy Banner" src="https://github.com/user-attachments/assets/7420a458-7660-4a7d-8dd9-10ef6f45b30a" />
+  </a>
+  <br>
+  <strong><a href="https://www.swiftproxy.net/?ref=kaifcodec" target="_blank">Swiftproxy</a> offers 90M+ residential IPs across 220+ locations, supporting OSINT research and web data collection with rotating and static proxies. Free testing available, with 10% off using code <em>PROXY90</em>!</strong>
+  <br>
+  <a href="https://www.swiftproxy.net/?ref=kaifcodec" target="_blank"><strong>Try Swiftproxy with 10% OFF →</strong></a>
+</p>
+
+---
+
+<p align="center">
   🔍 <strong>Looking for Phone Number OSINT?</strong> Check out our other project <a href="https://github.com/kaifcodec/phonsint"><strong>phonsint</strong></a> to uncover accounts, masked emails, and profile photos with zero SMS alerts. 
   <a href="https://github.com/kaifcodec/phonsint"><strong>Explore phonsint →</strong></a>
 </p>
