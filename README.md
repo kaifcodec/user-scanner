@@ -104,6 +104,20 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 
 ---
 
+## ✨ Open Source Partners
+
+<p align="center">
+  <a href="https://github.com/soxoj/maigret" target="_blank">
+    <img width="690" style="max-width: 100%; height: auto;" alt="Maigret Banner" src="https://github.com/user-attachments/assets/8770c83a-f471-4296-b32d-7eaeb7722af4" />
+  </a>
+  <br>
+  <strong>Maigret finds someone's accounts by username across 10,000+ sites and builds a dossier from public pages. Free and open source, no API keys.</strong>
+  <br>
+  <a href="https://github.com/soxoj/maigret" target="_blank"><strong>Try Maigret →</strong></a>
+</p>
+
+---
+
 <p align="center">
   🔍 <strong>Looking for Phone Number OSINT?</strong> Check out our other project <a href="https://github.com/kaifcodec/phonsint"><strong>phonsint</strong></a> to uncover accounts, masked emails, and profile photos with zero SMS alerts. 
   <a href="https://github.com/kaifcodec/phonsint"><strong>Explore phonsint →</strong></a>
