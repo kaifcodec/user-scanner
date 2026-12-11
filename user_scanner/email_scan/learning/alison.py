@@ -1,5 +1,8 @@
-import httpx
 import re
+
+from curl_cffi.requests.exceptions import RequestException
+
+from user_scanner.core.impersonate import impersonate_request_async
 from user_scanner.core.result import Result
 
 
@@ -7,52 +10,62 @@ async def _check(email: str) -> Result:
     show_url = "https://alison.com"
     url = "https://alison.com/register"
 
-    headers = {
-        'User-Agent': "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/144.0.0.0 Mobile Safari/537.36",
-        'Accept': "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        'Origin': "https://alison.com",
-        'Referer': "https://alison.com/",
-    }
-
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
-            init_res = await client.get(url, headers=headers)
+        init_res = await impersonate_request_async(url, allow_redirects=True)
+        if init_res.status_code == 429:
+            return Result.error("Rate limited by Alison", url=show_url)
+        if init_res.status_code != 200:
+            return Result.error(
+                f"Failed to load Alison register page (HTTP {init_res.status_code})",
+                url=show_url,
+            )
 
-            token_match = re.search(
-                r'name="_token"\s+value="([^"]+)"', init_res.text)
-            if not token_match:
-                return Result.error("Unable to extract CSRF token from Alison")
+        token_match = re.search(r'name="_token"\s+value="([^"]+)"', init_res.text)
+        if not token_match:
+            return Result.error("Unable to extract CSRF token from Alison", url=show_url)
 
-            csrf_token = token_match.group(1)
+        payload = {
+            "_token": token_match.group(1),
+            "firstname": "The",
+            "lastname": "SilentSowrd",
+            "signup_email": email,
+            "signup_password": "",
+            "signup_tc_social": "1",
+            "current": "https://alison.com",
+            "route_name": "site.home",
+        }
 
-            payload = {
-                '_token': csrf_token,
-                'firstname': "The",
-                'lastname': "SilentSowrd",
-                'signup_email': email,
-                'signup_password': "",
-                'signup_tc_social': "1",
-                'current': "https://alison.com",
-                'route_name': "site.home"
-            }
+        response = await impersonate_request_async(
+            url,
+            method="POST",
+            data=payload,
+            headers={
+                "Origin": show_url,
+                "Referer": url,
+            },
+            allow_redirects=True,
+        )
+        if response.status_code == 429:
+            return Result.error("Rate limited by Alison", url=show_url)
+        if response.status_code != 200:
+            return Result.error(
+                f"Unexpected response status: {response.status_code}",
+                url=show_url,
+            )
 
-            response = await client.post(url, data=payload, headers=headers)
-            body = response.text
+        body = response.text
+        if "The signup email has already been taken" in body:
+            return Result.taken(url=show_url)
 
-            if "The signup email has already been taken" in body:
-                return Result.taken(url=show_url)
+        if 'id="emailNew"' in body:
+            return Result.available(url=show_url)
 
-            if 'id="emailNew"' in body and "The signup email has already been taken" not in body:
-                return Result.available(url=show_url)
+        return Result.error("Unexpected response body, report it on github", url=show_url)
 
-            return Result.error("Unexpected response body, report it on github")
-
-    except httpx.ConnectTimeout:
-        return Result.error("Connection timed out (Alison)")
-    except httpx.ReadTimeout:
-        return Result.error("Server took too long to respond (Alison)")
+    except RequestException as e:
+        return Result.error(e, url=show_url)
     except Exception as e:
-        return Result.error(e)
+        return Result.error(e, url=show_url)
 
 
 async def validate_alison(email: str) -> Result:
