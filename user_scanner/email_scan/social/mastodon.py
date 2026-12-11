@@ -1,5 +1,6 @@
 import httpx
 import re
+from user_scanner.core.helpers import get_global_timeout, get_proxy
 from user_scanner.core.result import Result
 
 
@@ -15,7 +16,13 @@ async def _check(email):
         "origin": "https://mastodon.social"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True, headers=headers, follow_redirects=True) as client:
+    async with httpx.AsyncClient(
+        timeout=get_global_timeout() or 15.0,
+        proxy=get_proxy(),
+        http2=True,
+        headers=headers,
+        follow_redirects=True,
+    ) as client:
         try:
             initial_resp = await client.get(signup_url)
             if initial_resp.status_code not in [200, 302]:
@@ -46,7 +53,7 @@ async def _check(email):
                 return Result.error("Your IP has been flagged by mastodon, try after some time", url=base_url)
             elif res_status == 429:
                 return Result.error("Rate limited, use '-d' flag to avoid bot detection", url=base_url)
-            elif res_status not in [200, 302]:
+            elif res_status not in [200, 302, 422]:
                 return Result.error("Unexpected error, report it via GitHub issues", url=base_url)
 
             email_start = res_text.find('id="user_email"')
