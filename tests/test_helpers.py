@@ -547,3 +547,66 @@ def test_global_timeout():
     assert get_global_timeout() == 10.5
     set_global_timeout(None)
     assert get_global_timeout() is None
+
+
+@pytest.mark.parametrize(
+    "args, expected_err",
+    [
+        (["-u", "   ", "-m", "github"], "Username must not be empty"),
+        (["-u", "é" * 300, "-m", "github"], "Username must be at most 255"),
+        (["-u", "alice\x00bob", "-m", "github"], "control characters"),
+        (["-u", "alice\u202ebob", "-m", "github"], "control characters"),
+        (["-e", "not-an-email", "-m", "github"], "Invalid email format"),
+        (["-e", "a" * 245 + "@example.com", "-m", "github"], "Email must be at most 254"),
+        (["-e", "user@example.com\n", "-m", "github"], "control characters"),
+    ],
+)
+def test_cli_rejects_malformed_targets_without_scanning(monkeypatch, capsys, args, expected_err):
+    called = False
+
+    def fail_if_called(*a, **kw):
+        nonlocal called
+        called = True
+        return []
+
+    monkeypatch.setattr(sys, "argv", ["user-scanner"] + args)
+    monkeypatch.setattr("user_scanner.__main__.check_for_updates", lambda: None)
+    monkeypatch.setattr("user_scanner.__main__.print_banner", lambda: None)
+    monkeypatch.setattr("user_scanner.__main__.run_user_module", fail_if_called)
+    monkeypatch.setattr("user_scanner.__main__.run_email_module_batch", fail_if_called)
+
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 1
+    assert not called
+    assert expected_err in capsys.readouterr().out
+
+
+def test_cli_bulk_username_file_skips_control_and_oversized_entries(tmp_path, run_main, capsys):
+    username_file = tmp_path / "bad_usernames.txt"
+    username_file.write_text(
+        f"alice\x00evil\n{'x' * 300}\nalice\u202ebob\nvaliduser\n",
+        encoding="utf-8",
+    )
+    code = run_main(["-uf", str(username_file), "-m", "github"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Skipping invalid username" in out
+    assert "Loaded 1 username" in out
+
+
+def test_proxy_manager_rejects_oversized_and_malformed_proxy_file(tmp_path):
+    from user_scanner.core import limits
+
+    oversized = tmp_path / "too_many.txt"
+    oversized.write_text(
+        "\n".join(f"http://127.0.0.1:{8000 + (i % 1000)}" for i in range(limits.MAX_PROXIES + 1)),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="at most"):
+        helpers.ProxyManager(str(oversized))
+
+    bad_scheme = tmp_path / "bad_scheme.txt"
+    bad_scheme.write_text("file:///etc/passwd\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid proxy URL"):
+        helpers.ProxyManager(str(bad_scheme))

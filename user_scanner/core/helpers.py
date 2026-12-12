@@ -7,7 +7,6 @@ import inspect
 import json
 import os
 import random
-import re
 import threading
 import functools
 import asyncio
@@ -16,13 +15,11 @@ from typing import Any, Callable
 
 import httpx
 
-# Pragmatic RFC 5322 / email-validator-style syntax check: an unquoted
-# dot-atom local part, a dotted host name, and an alphabetic TLD. It does not
-# accept quoted local parts, IP-address literals, or internationalized (IDN)
-# domains — none of which the scanners target.
-_EMAIL_LOCAL = r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
-_EMAIL_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
-EMAIL_RE = re.compile(rf"{_EMAIL_LOCAL}@(?:{_EMAIL_LABEL}\.)+[A-Za-z]{{2,63}}")
+from user_scanner.core import limits
+from user_scanner.core.limits import (
+    EMAIL_RE as EMAIL_RE,
+    is_valid_email as is_valid_email,
+)
 
 LOUD_MODULES: Dict[str, List[str]] = {
     "user": [],
@@ -462,15 +459,6 @@ def get_global_timeout() -> Optional[float]:
     return _global_timeout
 
 
-def is_valid_email(email: str) -> bool:
-    if not email or len(email) > 254:
-        return False
-    local, _, domain = email.rpartition("@")
-    if len(local) > 64 or len(domain) > 253:
-        return False
-    return bool(EMAIL_RE.fullmatch(email))
-
-
 def parse_email_domain_scopes(value: str) -> tuple[str, ...]:
     requested = tuple(scope.strip().lower() for scope in value.split(",") if scope.strip())
     unknown = [
@@ -627,13 +615,11 @@ class ProxyManager:
 
     def _load_proxies_from_list(self, proxy_list: list[str]) -> None:
         """Load proxies from a provided list. Keep explicit schemes, default to http:// when missing."""
-        for line in proxy_list:
-            line = line.strip()
-            if line and not line.startswith("#"):
-                if "://" not in line:
-                    line = "http://" + line
-                self.proxies.append(line)
-
+        if not isinstance(proxy_list, list):
+            raise ValueError(
+                f"Invalid proxies value: expected list of strings, got {type(proxy_list).__name__}"
+            )
+        self.proxies = limits.check_proxies(proxy_list)
         if not self.proxies:
             raise ValueError("No valid proxies found in list")
 
@@ -641,20 +627,24 @@ class ProxyManager:
         """Load proxies from a text file. Keep explicit schemes, default to http:// when missing."""
         try:
             with open(proxy_file, "r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
+                for raw_line in f:
+                    line = raw_line.rstrip("\r\n").strip()
                     if line and not line.startswith("#"):
+                        if len(self.proxies) >= limits.MAX_PROXIES:
+                            raise ValueError(
+                                f"Proxies list must contain at most {limits.MAX_PROXIES} entries"
+                            )
                         # Keep explicit schemes (http://, socks5://, socks5h://, etc.).
                         # Only prepend http:// when no scheme is provided.
-                        if "://" not in line:
-                            line = "http://" + line
-                        self.proxies.append(line)
+                        self.proxies.append(limits.check_proxy_url(line))
 
             if not self.proxies:
                 raise ValueError("No valid proxies found in file")
 
         except FileNotFoundError:
             raise FileNotFoundError(f"Proxy file not found: {proxy_file}")
+        except ValueError:
+            raise
         except Exception as e:
             raise Exception(f"Error loading proxies: {e}")
 
