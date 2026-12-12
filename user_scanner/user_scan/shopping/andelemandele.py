@@ -4,13 +4,12 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-import httpx
+from curl_cffi.requests.exceptions import RequestException
 
-from user_scanner.core.orchestrator import generic_validate, make_request
+from user_scanner.core.impersonate import impersonate_request, impersonate_validate
 from user_scanner.core.result import Result
 
 BASE_URL = "https://www.andelemandele.lv"
-HEADERS = {"User-Agent": "Mozilla/5.0"}
 
 
 def validate_andelemandele(user: str) -> Result:
@@ -41,12 +40,11 @@ def validate_andelemandele(user: str) -> Result:
 
         return Result.taken(extra=profile_extra, media=profile_media)
 
-    return generic_validate(
+    return impersonate_validate(
         url,
         process,
-        headers=HEADERS,
         show_url=url,
-        follow_redirects=True,
+        allow_redirects=True,
     )
 
 
@@ -90,8 +88,8 @@ def _product_user(page: str, profile_id: object) -> dict | None:
         return None
 
     try:
-        response = make_request(f"{BASE_URL}{product.group(1)}", headers=HEADERS, follow_redirects=True)
-    except (httpx.HTTPError, RuntimeError):
+        response = impersonate_request(f"{BASE_URL}{product.group(1)}", allow_redirects=True)
+    except RequestException:
         return None
 
     if response.status_code != 200:

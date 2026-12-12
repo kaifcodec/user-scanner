@@ -3,7 +3,7 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from user_scanner.core.orchestrator import generic_validate
+from user_scanner.core.impersonate import impersonate_validate
 from user_scanner.core.result import Result
 
 
@@ -135,4 +135,4 @@ def validate_quora(user: str) -> Result:
             avatar = ""
         return Result.taken(extra=extra, media={"avatar": avatar})
 
-    return generic_validate(url, process, show_url=url, follow_redirects=True)
+    return impersonate_validate(url, process, show_url=url, allow_redirects=True)
