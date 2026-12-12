@@ -1,9 +1,13 @@
-from user_scanner.core.orchestrator import Result, generic_validate
+from urllib.parse import quote
+
+from user_scanner.core.impersonate import impersonate_validate
+from user_scanner.core.result import Result
 
 
 def validate_picsart(user: str) -> Result:
-    url = f"https://api.picsart.com/users/show/{user}.json"
-    show_url = f"https://picsart.com/u/{user}"
+    encoded_user = quote(user, safe="")
+    url = f"https://api.picsart.com/users/show/{encoded_user}.json"
+    show_url = f"https://picsart.com/u/{encoded_user}"
 
     def process(response) -> Result:
         if response.status_code == 200:
@@ -50,12 +54,18 @@ def validate_picsart(user: str) -> Result:
             except Exception:
                 pass
         elif response.status_code == 404:
-            return Result.available(url=show_url)
+            try:
+                data = response.json()
+                if data.get("reason") == "user_not_found" or data.get("message") == "User not found":
+                    return Result.available(url=show_url)
+            except Exception:
+                pass
 
-        return Result.error("Unexpected response body, report it via GitHub issues.", url=show_url)
+        return Result.error(f"Unexpected response status: {response.status_code}", url=show_url)
 
-    headers = {
-        "Accept": "application/json",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-    }
-    return generic_validate(url, process, show_url=show_url, headers=headers)
+    return impersonate_validate(
+        url,
+        process,
+        show_url=show_url,
+        headers={"Accept": "application/json"},
+    )
