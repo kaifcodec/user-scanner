@@ -1,7 +1,7 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     # Target endpoint for password recovery checks
     url = "https://api.unik8s.com/api/v2/account/auth/forgot-password?language=en"
     show_url = "https://uniscore.com/"
@@ -31,7 +31,7 @@ async def _check(email: str) -> Result:
 
     try:
         # Enforcing HTTP/2 protocol constraint matching mobile gateway standards
-        async with create_async_client(http2=True, timeout=15.0) as client:
+        async with client_factory(http2=True, timeout=15.0) as client:
             response = await client.post(url, json=payload, headers=headers)
 
             # Perimeter security filters
@@ -64,5 +64,5 @@ async def _check(email: str) -> Result:
     except Exception as e:
         return Result.error(str(e))
 
-async def validate_uniscore(email: str) -> Result:
-    return await _check(email)
+async def validate_uniscore(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

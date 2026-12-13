@@ -1,15 +1,15 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
 URL = "https://be-lb-app.scaleabout.com/api/v1/auth/email/is_registered"
 
 
-async def validate_wisio(email: str) -> Result:
+async def validate_wisio(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://www.wisio.com"
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.get(URL, params={"email": email})
     except httpx.HTTPError as exc:
         return Result.error(exc, url=show_url)

@@ -1,4 +1,4 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 import random
 from datetime import datetime
@@ -15,7 +15,7 @@ def _get_time_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S +0530")
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "http://api3.hellochinese.cc/v1/passport/forget_password"
     show_url = "https://play.google.com/store/apps/details?id=com.hellochinese"
 
@@ -43,7 +43,7 @@ async def _check(email: str) -> Result:
         'Env': json.dumps(env_data)
     }
 
-    async with create_async_client(timeout=15.0, http2=False) as client:
+    async with client_factory(timeout=15.0, http2=False) as client:
         try:
             # Form-encoded POST request
             response = await client.post(url, data=payload, headers=headers, timeout=15.0)
@@ -68,8 +68,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_hellochinese(email: str) -> Result:
+async def validate_hellochinese(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     HelloChinese email validator. Note: This will send a password reset email if it exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

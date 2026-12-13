@@ -1,17 +1,17 @@
 import re
 
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
 
-async def validate_weawow(email: str) -> Result:
+async def validate_weawow(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://weawow.com"
     path = "/en/password/email"
 
     try:
-        async with create_async_client(
+        async with client_factory(
             base_url=show_url, follow_redirects=True, timeout=15.0
         ) as client:
             page = await client.get(path)

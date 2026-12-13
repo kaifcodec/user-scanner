@@ -1,9 +1,9 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import re
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://qiita.com"
     privacy_url = "https://qiita.com/privacy"
     signup_url = "https://qiita.com/signup?callback_action=login_or_signup&redirect_to=%2F&realm=qiita"
@@ -22,7 +22,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with create_async_client(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
 
             await client.get(privacy_url, headers=headers)
 
@@ -59,5 +59,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_qiita(email: str) -> Result:
-    return await _check(email)
+async def validate_qiita(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

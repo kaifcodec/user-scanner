@@ -1,9 +1,9 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 from user_scanner.core.result import Result
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://anilist.co"
     url = "https://anilist.co/graphql"
 
@@ -25,7 +25,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(url, content=json.dumps(payload), headers=headers)
 
             if response.status_code == 429:
@@ -60,5 +60,5 @@ async def _check(email: str) -> Result:
     except Exception as e:
         return Result.error(e)
 
-async def validate_anilist(email: str) -> Result:
-    return await _check(email)
+async def validate_anilist(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

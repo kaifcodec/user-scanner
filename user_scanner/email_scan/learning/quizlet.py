@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.quizlet.com/3.11/validate-email"
     show_url = "https://quizlet.com"
 
@@ -21,7 +21,7 @@ async def _check(email: str) -> Result:
         "content-type": "application/json; charset=UTF-8",
     }
 
-    async with create_async_client() as client:
+    async with client_factory() as client:
         try:
             response = await client.post(url, params=params, json=payload, headers=headers, timeout=6.0)
 
@@ -54,9 +54,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_quizlet(email: str) -> Result:
+async def validate_quizlet(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Quizlet learning app email validator.
     Checks validate-email endpoint and returns verdict based on isValid.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://auth.sweat.com/login"
     show_url = "https://sweat.com"
 
@@ -20,7 +20,7 @@ async def _check(email: str) -> Result:
         "Referer": "https://app.sweat.com/",
     }
 
-    async with create_async_client(http2=True, timeout=15.0) as client:
+    async with client_factory(http2=True, timeout=15.0) as client:
         try:
             response = await client.post(url, json=payload, headers=headers)
 
@@ -56,9 +56,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_sweat(email: str) -> Result:
+async def validate_sweat(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Sweat fitness app email validator.
     Checks the Sweat web authentication endpoint with a dummy password.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

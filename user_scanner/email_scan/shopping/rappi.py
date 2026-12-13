@@ -1,6 +1,6 @@
 import time
 import secrets
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
@@ -14,7 +14,7 @@ def _generate_timestamp() -> str:
     return str(int(time.time() * 1000))
 
 
-async def _check(email: str, allow_loud: bool) -> Result:
+async def _check(email: str, allow_loud: bool, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url_check = "https://services.rappi.com.ar/api/rocket/user/account/check-email"
     url_login = "https://services.rappi.com.ar/api/rocket/login/email/application_user"
     show_url = "https://www.rappi.com"
@@ -46,7 +46,7 @@ async def _check(email: str, allow_loud: bool) -> Result:
         "email": email
     }
 
-    async with create_async_client(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             # Silent check-email endpoint
             response = await client.post(url_check, json=payload_check, headers=headers, timeout=6.0)
@@ -106,10 +106,10 @@ async def _check(email: str, allow_loud: bool) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_rappi(email: str, allow_loud: bool = False) -> Result:
+async def validate_rappi(email: str, allow_loud: bool = False, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Rappi email validator.
     Silent by default (hits check-email endpoint).
     When allow_loud is True (--allow-loud), also hits the login endpoint to extract masked phone intelligence.
     """
-    return await _check(email, allow_loud)
+    return await _check(email, allow_loud, client_factory=client_factory)

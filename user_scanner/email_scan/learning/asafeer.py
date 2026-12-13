@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://3asafeer.com/caller.php"
     show_url = "https://3asafeer.com"
 
@@ -18,7 +18,7 @@ async def _check(email: str) -> Result:
         "Accept-Encoding": "gzip",
     }
 
-    async with create_async_client(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=6.0)
 
@@ -44,9 +44,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_asafeer(email: str) -> Result:
+async def validate_asafeer(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     3Asafeer (مدرسة عصافير) email validator. Checks forgotPass endpoint.
     Loud module because it sends a password reset email when account exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

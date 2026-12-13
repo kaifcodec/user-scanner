@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://www.googleapis.com/identitytoolkit/v3/relyingparty/getOobConfirmationCode"
     show_url = "https://play.google.com/store/apps/details?id=com.bunpoapp"
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
         'X-Client-Version': "Android/Fallback/X23000000/FirebaseCore-Android"
     }
 
-    async with create_async_client(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, params=params, json=payload, headers=headers, timeout=15.0)
 
@@ -54,8 +54,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_bunpo(email: str) -> Result:
+async def validate_bunpo(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Bunpo email validator. Note: This will send a password reset email if it exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

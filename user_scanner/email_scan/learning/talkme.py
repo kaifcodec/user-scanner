@@ -1,16 +1,16 @@
 import hashlib
 
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
 
-async def validate_talkme(email: str) -> Result:
+async def validate_talkme(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """Check TalkMe's login endpoint without sending email."""
     show_url = "https://www.talkme.ai"
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(
                 "https://api.talkme.ai/api/user/login",
                 json={

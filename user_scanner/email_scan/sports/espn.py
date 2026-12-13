@@ -1,9 +1,9 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://registerdisney.go.com/jgc/v8/client/ESPN-ONESITE.WEB-PROD/guest-flow"
     show_url = "https://espn.com"
     params = {
@@ -20,7 +20,7 @@ async def _check(email: str) -> Result:
     payload = {"email": email}
 
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(
                 url,
                 params=params,
@@ -47,5 +47,5 @@ async def _check(email: str) -> Result:
         return Result.error(f"Unexpected Exception: {e}")
 
 
-async def validate_espn(email: str) -> Result:
-    return await _check(email)
+async def validate_espn(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

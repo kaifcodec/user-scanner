@@ -1,4 +1,4 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import re
 import secrets
 from user_scanner.core.result import Result
@@ -6,7 +6,7 @@ from user_scanner.core.result import Result
 RATE_LIMITED_MSG = "Rate limited, wait for a few minutes"
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     base_url = "https://www.youporn.com"
     show_url = "https://youporn.com"
     register_url = f"{base_url}/register"
@@ -20,7 +20,7 @@ async def _check(email: str) -> Result:
         "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
     }
 
-    async with create_async_client(http2=True, follow_redirects=True, timeout=15.0) as client:
+    async with client_factory(http2=True, follow_redirects=True, timeout=15.0) as client:
         try:
             landing_resp = await client.get(register_url, headers=headers)
             token_match = re.search(
@@ -85,5 +85,5 @@ async def _check(email: str) -> Result:
             return Result.error(e)
 
 
-async def validate_youporn(email: str) -> Result:
-    return await _check(email)
+async def validate_youporn(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

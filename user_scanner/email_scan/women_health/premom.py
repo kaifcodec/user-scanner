@@ -1,4 +1,4 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import uuid
 import secrets
 from user_scanner.core.result import Result
@@ -19,7 +19,7 @@ def _generate_anonymous_id() -> str:
     return secrets.token_hex(6) + ".0136"
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.premom.com/user/user/sign/up"
     show_url = "https://premom.com"
 
@@ -73,7 +73,7 @@ async def _check(email: str) -> Result:
         'System-Country': "US"
     }
 
-    async with create_async_client(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=6.0)
 
@@ -98,8 +98,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_premom(email: str) -> Result:
+async def validate_premom(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Premom email validator. Checks sign up endpoint.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

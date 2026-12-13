@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://xnxx.com"
     url = "https://www.xnxx.com/account/checkemail"
     params = {'email': email}
@@ -21,7 +21,7 @@ async def _check(email: str) -> Result:
         'Accept-Language': "en-US,en;q=0.9"
     }
 
-    async with create_async_client(http2=True, timeout=15.0) as client:
+    async with client_factory(http2=True, timeout=15.0) as client:
         try:
             response = await client.get(url, params=params, headers=headers)
 
@@ -48,5 +48,5 @@ async def _check(email: str) -> Result:
             return Result.error(e)
 
 
-async def validate_xnxx(email: str) -> Result:
-    return await _check(email)
+async def validate_xnxx(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

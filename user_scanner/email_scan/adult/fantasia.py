@@ -1,4 +1,4 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import random
 import string
 from user_scanner.core.result import Result
@@ -14,7 +14,7 @@ def _generate_ssid() -> str:
     return "".join(random.choices(string.digits, k=19))
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.fantachat.ai/user/send/auth/code"
     show_url = "https://play.google.com/store/apps/details?id=com.api.fantachat"
 
@@ -47,7 +47,7 @@ async def _check(email: str) -> Result:
         'content-type': "application/json; charset=UTF-8"
     }
 
-    async with create_async_client(timeout=20.0, http2=True) as client:
+    async with client_factory(timeout=20.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=20.0)
 
@@ -71,8 +71,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_fantasia(email: str) -> Result:
+async def validate_fantasia(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Fantasia email validator. Note: This will send an auth code email if it exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

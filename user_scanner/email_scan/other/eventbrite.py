@@ -1,9 +1,9 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://eventbrite.com"
     home_url = "https://www.eventbrite.com/"
     signin_url = "https://www.eventbrite.com/signin/"
@@ -14,7 +14,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with create_async_client(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
             landing = await client.get(home_url, headers=headers)
             if landing.status_code == 429:
                 return Result.error("Rate limited by Eventbrite", url=show_url)
@@ -64,5 +64,5 @@ async def _check(email: str) -> Result:
         return Result.error(e, url=show_url)
 
 
-async def validate_eventbrite(email: str) -> Result:
-    return await _check(email)
+async def validate_eventbrite(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

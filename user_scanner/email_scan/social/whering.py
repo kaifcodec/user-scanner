@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://www.googleapis.com/identitytoolkit/v3/relyingparty/verifyPassword"
     show_url = "https://play.google.com/store/apps/details?id=com.whering.app"
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
         'X-Firebase-GMPID': "1:182334734580:android:b55d5ff0601be7971e5ea1"
     }
 
-    async with create_async_client(timeout=20.0, http2=True) as client:
+    async with client_factory(timeout=20.0, http2=True) as client:
         try:
             response = await client.post(url, params=params, json=payload, headers=headers, timeout=20.0)
 
@@ -50,8 +50,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_whering(email: str) -> Result:
+async def validate_whering(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Whering email validator. Checks Firebase Auth verifyPassword endpoint.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

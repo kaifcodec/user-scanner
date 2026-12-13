@@ -1,9 +1,9 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
-    async with create_async_client(timeout=15.0, http2=True) as client:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             url = "https://www.chess.com/rpc/chesscom.authentication.v1.EmailValidationService/Validate"
             show_url = "https://chess.com"
@@ -46,5 +46,5 @@ async def _check(email: str) -> Result:
             return Result.error(f"unexpected exception: {e}")
 
 
-async def validate_chess_com(email: str) -> Result:
-    return await _check(email)
+async def validate_chess_com(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.cakeapp.me/gw/auth/email/validate"
     show_url = "https://play.google.com/store/apps/details?id=me.mycake"
 
@@ -21,7 +21,7 @@ async def _check(email: str) -> Result:
         'Accept-Encoding': "gzip"
     }
 
-    async with create_async_client(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=15.0)
 
@@ -49,8 +49,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_cakeapp(email: str) -> Result:
+async def validate_cakeapp(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Cake App email validator. Checks email validation endpoint without sending an email.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -5,6 +5,7 @@ import re
 import string
 
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
@@ -142,12 +143,11 @@ def _build_payload(email: str, sign_fn: str) -> dict:
     }
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Check whether an email address is already registered on Secret Benefits
     by querying the signup flow in multiple steps.
     """
-    from user_scanner.core.helpers import create_async_client
 
     show_url = "https://www.secretbenefits.com"
     signup_url = f"{show_url}/signup/man"
@@ -169,7 +169,7 @@ async def _check(email: str) -> Result:
     if not isinstance(email, str):
         return Result.error("Email must be a string", url=show_url)
 
-    async with create_async_client(
+    async with client_factory(
         http2=False, follow_redirects=True, timeout=15.0
     ) as client:
         try:
@@ -279,9 +279,9 @@ async def _check(email: str) -> Result:
         return Result.available(url=show_url)
 
 
-async def validate_secretbenefits(email: str) -> Result:
+async def validate_secretbenefits(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     SecretBenefits dating app email validator.
     Checks on the registration endpoint with dummy data.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,11 +1,11 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import random
 import string
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     base_url = "https://outlook.office365.com/autodiscover/autodiscover.json/v1.0"
     show_url = "https://office365.com"
 
@@ -18,7 +18,7 @@ async def _check(email: str) -> Result:
         return "".join(random.choice(string.digits) for _ in range(length))
 
     try:
-        async with create_async_client(timeout=15.0, follow_redirects=False) as client:
+        async with client_factory(timeout=15.0, follow_redirects=False) as client:
 
             r = await client.get(
                 f"{base_url}/{email}?Protocol=Autodiscoverv1",
@@ -46,5 +46,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_office365(email: str) -> Result:
-    return await _check(email)
+async def validate_office365(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.couplejoyapp.com/v1/reset-password"
     show_url = "https://couplejoyapp.com"
 
@@ -24,7 +24,7 @@ async def _check(email: str) -> Result:
         "authorization": "Bearer null",
     }
 
-    async with create_async_client(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=6.0)
 
@@ -52,9 +52,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_couplejoy(email: str) -> Result:
+async def validate_couplejoy(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Couplejoy email validator. Checks reset-password endpoint.
     Loud module because it sends password reset email when account exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

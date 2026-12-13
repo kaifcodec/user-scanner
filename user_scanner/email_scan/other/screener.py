@@ -1,5 +1,5 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import re
 from user_scanner.core.result import Result
 
@@ -14,7 +14,7 @@ _REQUIRED_FIELD_ERROR = re.compile(
 )
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://www.screener.in/register/"
     show_url = "https://www.screener.in"
 
@@ -29,7 +29,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with create_async_client(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
             init_res = await client.get(url, headers=headers)
 
             if init_res.status_code == 403:
@@ -89,5 +89,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_screener(email: str) -> Result:
-    return await _check(email)
+async def validate_screener(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

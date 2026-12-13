@@ -1,4 +1,4 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import secrets
 import string
 from user_scanner.core.result import Result
@@ -8,7 +8,7 @@ def _generate_fingerprint(length: int = 20) -> str:
     chars = string.ascii_letters + string.digits
     return ''.join(secrets.choice(chars) for _ in range(length))
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://app.buymeacoffee.com/api/v1/email/login"
     show_url = "https://www.buymeacoffee.com/"
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(url, json=payload, headers=headers)
 
             if response.status_code == 403:
@@ -61,5 +61,5 @@ async def _check(email: str) -> Result:
     except Exception as e:
         return Result.error(str(e))
 
-async def validate_buymeacoffee(email: str) -> Result:
-    return await _check(email)
+async def validate_buymeacoffee(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

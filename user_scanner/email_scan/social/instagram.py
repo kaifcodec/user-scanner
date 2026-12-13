@@ -1,15 +1,15 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import re
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://instagram.com"
     user_agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
 
     try:
-        async with create_async_client(
+        async with client_factory(
             headers={"user-agent": user_agent}, http2=True, timeout=15.0
         ) as client:
             res = await client.get("https://www.instagram.com/", follow_redirects=True)
@@ -71,5 +71,5 @@ async def _check(email: str) -> Result:
         return Result.error(f"Unexpected Exception: {e}")
 
 
-async def validate_instagram(email: str) -> Result:
-    return await _check(email)
+async def validate_instagram(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

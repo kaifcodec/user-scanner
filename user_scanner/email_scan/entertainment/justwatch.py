@@ -1,9 +1,9 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri"
     show_url = "https://justwatch.com"
     params = {
@@ -22,7 +22,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(
                 url,
                 params=params,
@@ -49,5 +49,5 @@ async def _check(email: str) -> Result:
         return Result.error(f"Unexpected Exception: {e}")
 
 
-async def validate_justwatch(email: str) -> Result:
-    return await _check(email)
+async def validate_justwatch(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

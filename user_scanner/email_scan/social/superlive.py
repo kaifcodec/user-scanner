@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.sskkjp1l6cx7.link/api/v1/user/signup/send_password_renewal_code"
     show_url = "https://superlive.io"
 
@@ -54,7 +54,7 @@ async def _check(email: str) -> Result:
         },
     }
 
-    async with create_async_client(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=6.0)
 
@@ -88,10 +88,10 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_superlive(email: str) -> Result:
+async def validate_superlive(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     SuperLive email validator.
     Checks send_password_renewal_code endpoint.
     Loud module because password renewal codes are sent to registered accounts.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,10 +1,10 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://vimeo.com"
-    async with create_async_client(timeout=15.0, http2=True, follow_redirects=True) as client:
+    async with client_factory(timeout=15.0, http2=True, follow_redirects=True) as client:
         try:
             headers = {
                 'User-Agent': "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
@@ -55,5 +55,5 @@ async def _check(email: str) -> Result:
             return Result.error(f"unexpected exception: {e}")
 
 
-async def validate_vimeo(email: str) -> Result:
-    return await _check(email)
+async def validate_vimeo(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

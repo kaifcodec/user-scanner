@@ -1,5 +1,5 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
@@ -14,11 +14,11 @@ QUERY = """mutation EmailAuthGetEmailInfoMutation($email: String!) {
 }"""
 
 
-async def validate_duocards(email: str) -> Result:
+async def validate_duocards(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """Check DuoCards login methods. May send a link to passwordless accounts."""
     show_url = "https://app.duocards.com"
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(
                 "https://api.duocards.com/graphql?EmailAuthGetEmailInfoMutation",
                 json={"query": QUERY, "variables": {"email": email}},

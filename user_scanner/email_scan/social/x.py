@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email):
+async def _check(email, client_factory: AsyncClientFactory = create_async_client):
     url = "https://api.x.com/i/users/email_available.json"
     show_url = "https://x.com"
     params = {"email": email}
@@ -18,7 +18,7 @@ async def _check(email):
         "priority": "u=1, i"
     }
 
-    async with create_async_client(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers)
 
@@ -39,5 +39,5 @@ async def _check(email):
             return Result.error(e)
 
 
-async def validate_x(email: str) -> Result:
-    return await _check(email)
+async def validate_x(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://hayat.dragongroot.com/api/auth/signup/send-otp"
     show_url = "https://dragongroot.com"
 
@@ -17,7 +17,7 @@ async def _check(email: str) -> Result:
         'Content-Type': "application/json"
     }
 
-    async with create_async_client(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
 
@@ -42,8 +42,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_dragongroot(email: str) -> Result:
+async def validate_dragongroot(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Dragongroot email validator. Note: This will send a signup OTP email if it is available.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

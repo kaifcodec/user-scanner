@@ -2,16 +2,16 @@ from urllib.parse import quote
 
 import httpx
 
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def validate_happypancake(email: str) -> Result:
+async def validate_happypancake(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """Check HappyPancake Sweden email availability without sending mail."""
     show_url = "https://www.happypancake.se/signup"
     url = "https://api.happypancake.se/accounts/validateemail/" + quote(email, safe="")
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.get(url)
         if response.status_code != 200:
             return Result.error(

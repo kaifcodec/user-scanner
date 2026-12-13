@@ -1,14 +1,14 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
 
-async def validate_lingq(email: str) -> Result:
+async def validate_lingq(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """Check LingQ's non-loud registration field validator."""
     show_url = "https://www.lingq.com"
     try:
-        async with create_async_client(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.get(
                 f"{show_url}/en/accounts/validate-field/",
                 params={"email": email},

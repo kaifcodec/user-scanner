@@ -1,4 +1,4 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import random
 import string
 from user_scanner.core.result import Result
@@ -9,7 +9,7 @@ def _generate_android_id() -> str:
     return "".join(random.choices(string.hexdigits.lower(), k=16))
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.meeff.com/user/login/v4"
     show_url = "https://play.google.com/store/apps/details?id=com.noyesrun.meeff.kr"
 
@@ -39,7 +39,7 @@ async def _check(email: str) -> Result:
         'Cookie': "locale=en"
     }
 
-    async with create_async_client(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
 
@@ -63,8 +63,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_meeff(email: str) -> Result:
+async def validate_meeff(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Meeff email validator. Checks login endpoint. 
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

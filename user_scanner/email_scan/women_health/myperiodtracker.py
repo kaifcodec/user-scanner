@@ -1,8 +1,8 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://data.period-tracker.com/databackup/data.php"
     show_url = "https://period-tracker.com"
 
@@ -23,7 +23,7 @@ async def _check(email: str) -> Result:
         'Accept-Encoding': "gzip"
     }
 
-    async with create_async_client(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             # Form-encoded POST request
             response = await client.post(url, params=params, data=payload, headers=headers, timeout=6.0)
@@ -48,8 +48,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_myperiodtracker(email: str) -> Result:
+async def validate_myperiodtracker(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     My Period Tracker email validator. Checks backup account existence endpoint.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,6 +1,5 @@
 import asyncio
 import inspect
-import httpx
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Callable, Dict, List, Optional, Set, Union
@@ -8,31 +7,21 @@ from typing import Any, Callable, Dict, List, Optional, Set, Union
 from colorama import Fore, Style
 
 from user_scanner.core.helpers import (
+    AsyncClientFactory,
     ScanConfig,
     find_category,
-    get_proxy,
+    get_global_timeout,
     get_scan_func,
     get_site_name,
     is_loud,
     load_categories,
     load_modules,
-    get_global_timeout,
     make_async_client_factory,
-    scoped_async_client_factory,
 )
 from user_scanner.core import limits
 from user_scanner.core.result import Result
 from user_scanner.core.terminal import scanning_description
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
-
-
-def _make_async_client_factory(configs: ScanConfig) -> Callable[..., httpx.AsyncClient]:
-    """Create a scan-owned AsyncClient factory bound to the scan's proxy and timeout."""
-    return make_async_client_factory(
-        timeout=configs.timeout,
-        proxy_getter=lambda: get_proxy(),
-        timeout_getter=lambda: get_global_timeout(),
-    )
 
 
 # Concurrency control
@@ -51,7 +40,7 @@ async def _async_worker(
     printed_cats: Optional[Set] = None,
     cat_override: Optional[str] = None,
     on_start: Optional[Callable[[str], None]] = None,
-    client_factory: Optional[Callable[..., httpx.AsyncClient]] = None,
+    client_factory: Optional[AsyncClientFactory] = None,
 ) -> Result:
     async with sem:
         site_name = get_site_name(module)
@@ -122,19 +111,16 @@ async def _run_batch(
         display_cat = cat.capitalize()
         category_map.setdefault(display_cat, []).append(module)
 
-    client_factory = _make_async_client_factory(configs)
+    client_factory = make_async_client_factory(timeout=configs.timeout)
 
-    with (
-        scoped_async_client_factory(client_factory),
-        Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            BarColumn(),
-            MofNCompleteColumn(),
-            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-            transient=True,
-        ) as progress,
-    ):
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+        transient=True,
+    ) as progress:
         task_id = progress.add_task(scanning_description(email), total=len(modules))
 
         def on_start_cb(site: str):
@@ -252,19 +238,16 @@ async def _run_email_full_batch_async(email: str, configs: ScanConfig) -> List[R
         total_tasks += len(modules)
 
     # 2. Await tasks category by category to stream grouped output
-    client_factory = _make_async_client_factory(configs)
+    client_factory = make_async_client_factory(timeout=configs.timeout)
 
-    with (
-        scoped_async_client_factory(client_factory),
-        Progress(
-            SpinnerColumn(),
-            TextColumn("[progress.description]{task.description}"),
-            BarColumn(),
-            MofNCompleteColumn(),
-            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-            transient=True,
-        ) as progress,
-    ):
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+        transient=True,
+    ) as progress:
         task_id = progress.add_task(scanning_description(email), total=total_tasks)
 
         def on_start_cb(site: str):

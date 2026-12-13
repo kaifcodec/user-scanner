@@ -1,9 +1,9 @@
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import time
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://medium.com/_/graphql"
     show_url = "https://medium.com"
 
@@ -40,7 +40,7 @@ async def _check(email: str) -> Result:
         'cache-control': "public, max-age=60"
     }
 
-    async with create_async_client(timeout=20.0, http2=True) as client:
+    async with client_factory(timeout=20.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=20.0)
 
@@ -65,8 +65,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_medium(email: str) -> Result:
+async def validate_medium(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Medium email validator. Note: This will send a login code/link email if it exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

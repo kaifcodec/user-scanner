@@ -1,11 +1,11 @@
 import contextlib
 
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Checks whether a given email is registered on Dropbox.
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
         "Content-Type": "application/json",
     }
 
-    async with create_async_client(timeout=15.0, follow_redirects=True) as client:
+    async with client_factory(timeout=15.0, follow_redirects=True) as client:
         # 1. Retrieve the CSRF token
         csrf_token_retrieval_response = await client.get(show_url, headers=headers)
 
@@ -93,5 +93,5 @@ async def _check(email: str) -> Result:
     return Result.available(url=show_url)
 
 
-async def validate_dropbox(email: str) -> Result:
-    return await _check(email)
+async def validate_dropbox(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

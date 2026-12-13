@@ -1,10 +1,10 @@
 import uuid
 
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://autobizline.com/secondline/user/has_user/"
     show_url = "https://autobizline.com"
 
@@ -20,7 +20,7 @@ async def _check(email: str) -> Result:
         "user_number": email,
     }
 
-    async with create_async_client() as client:
+    async with client_factory() as client:
         try:
             response = await client.post(url, data=payload, headers=headers, timeout=6.0)
 
@@ -55,9 +55,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_secondline(email: str) -> Result:
+async def validate_secondline(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     SecondLine email validator.
     Checks user/has_user API endpoint.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

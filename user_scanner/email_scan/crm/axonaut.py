@@ -1,9 +1,9 @@
 import httpx
-from user_scanner.core.helpers import create_async_client
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://axonaut.com"
     headers = {
         'authority': 'axonaut.com',
@@ -14,7 +14,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with create_async_client(timeout=15.0, follow_redirects=False) as client:
+        async with client_factory(timeout=15.0, follow_redirects=False) as client:
             response = await client.get(
                 'https://axonaut.com/onboarding/',
                 params={'email': email},
@@ -37,5 +37,5 @@ async def _check(email: str) -> Result:
         return Result.error(str(e))
 
 
-async def validate_axonaut(email: str) -> Result:
-    return await _check(email)
+async def validate_axonaut(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)
