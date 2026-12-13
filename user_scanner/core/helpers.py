@@ -773,10 +773,12 @@ def create_async_client(**kwargs: Any) -> httpx.AsyncClient:
     return factory(**kwargs)
 
 
-def create_sync_client(**kwargs: Any) -> httpx.Client:
+def create_sync_client(
+    *, client_cls: Callable[..., httpx.Client] = httpx.Client, **kwargs: Any
+) -> httpx.Client:
     """Build an httpx.Client honoring configured global proxy and timeout defaults."""
     _apply_client_policy(kwargs)
-    return httpx.Client(**kwargs)
+    return client_cls(**kwargs)
 
 
 # Function to return random user agent
