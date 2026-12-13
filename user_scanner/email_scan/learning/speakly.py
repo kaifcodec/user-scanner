@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -7,7 +8,7 @@ async def validate_speakly(email: str) -> Result:
     """Check Speakly's reset endpoint. Sends email for registered accounts."""
     show_url = "https://speakly.me"
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             response = await client.post(
                 "https://api.v4.speakly.me/api/v4/users/password/reset/",
                 json={"email": email},

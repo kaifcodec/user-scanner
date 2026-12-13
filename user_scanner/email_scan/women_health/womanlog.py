@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 URL = "https://www.womanlog.com/womanlogweb/service/sessions_v1"
@@ -21,7 +21,7 @@ async def _check(email: str) -> Result:
         "accountType": "NATIVE",
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with create_async_client(http2=True) as client:
         try:
             response = await client.post(URL, json=payload, headers=HEADERS, timeout=6.0)
 

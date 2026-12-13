@@ -1,5 +1,5 @@
 import secrets
-import httpx
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -44,7 +44,7 @@ async def _check(email: str) -> Result:
         },
     }
 
-    async with httpx.AsyncClient() as client:
+    async with create_async_client() as client:
         try:
             token_resp = await client.post(token_url, json=payload_token, headers=headers, timeout=6.0)
 

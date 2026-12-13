@@ -1,6 +1,7 @@
 import hashlib
 
 import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -9,7 +10,7 @@ async def validate_talkme(email: str) -> Result:
     """Check TalkMe's login endpoint without sending email."""
     show_url = "https://www.talkme.ai"
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             response = await client.post(
                 "https://api.talkme.ai/api/user/login",
                 json={

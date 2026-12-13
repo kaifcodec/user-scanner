@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -22,7 +22,7 @@ async def _check(email: str) -> Result:
         'Accept-Language': "en-US,en;q=0.9"
     }
 
-    async with httpx.AsyncClient(http2=True, timeout=15.0) as client:
+    async with create_async_client(http2=True, timeout=15.0) as client:
         try:
             response = await client.get(url, params=params, headers=headers)
 

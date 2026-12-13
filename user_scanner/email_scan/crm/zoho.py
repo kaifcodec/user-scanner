@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -14,7 +15,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with create_async_client(timeout=15.0, follow_redirects=True) as client:
             await client.get("https://accounts.zoho.com/signin", headers=headers)
             csrf_cookie = client.cookies.get("iamcsr")
 

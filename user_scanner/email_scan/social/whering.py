@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
         'X-Firebase-GMPID': "1:182334734580:android:b55d5ff0601be7971e5ea1"
     }
 
-    async with httpx.AsyncClient(timeout=20.0, http2=True) as client:
+    async with create_async_client(timeout=20.0, http2=True) as client:
         try:
             response = await client.post(url, params=params, json=payload, headers=headers, timeout=20.0)
 

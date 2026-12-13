@@ -2,6 +2,7 @@ import html
 import re
 
 import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -24,7 +25,7 @@ async def validate_leanpub(email: str) -> Result:
     """Probe registration without creating an account or sending email."""
     show_url = "https://leanpub.com"
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with create_async_client(timeout=15.0, follow_redirects=True) as client:
             response = await client.post(
                 _REGISTRATION_URL,
                 data={

@@ -1,11 +1,11 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 import re
 from user_scanner.core.result import Result
 
 
 async def _check(email: str) -> Result:
     show_url = "https://facebook.com"
-    async with httpx.AsyncClient(timeout=15.0, http2=True, follow_redirects=False) as client:
+    async with create_async_client(timeout=15.0, http2=True, follow_redirects=False) as client:
         try:
             url1 = "https://m.facebook.com/login/"
             headers1 = {

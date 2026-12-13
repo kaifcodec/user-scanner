@@ -1,6 +1,5 @@
-import httpx
 import re
-from user_scanner.core.helpers import get_global_timeout, get_proxy
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -16,9 +15,8 @@ async def _check(email):
         "origin": "https://mastodon.social"
     }
 
-    async with httpx.AsyncClient(
-        timeout=get_global_timeout() or 15.0,
-        proxy=get_proxy(),
+    async with create_async_client(
+        timeout=15.0,
         http2=True,
         headers=headers,
         follow_redirects=True,

@@ -1,8 +1,7 @@
-import httpx
 import json
 from colorama import Fore, Style
 from user_scanner.cli.tips import print_hudson_remediation_tip
-from user_scanner.core.helpers import load_config, _get_config_path
+from user_scanner.core.helpers import create_sync_client, load_config, _get_config_path
 
 # Color configs
 R = Fore.RED
@@ -65,7 +64,7 @@ def run_hudson_scan(target: str, is_email: bool = False):
     print(f"{C}[*] Querying Hudson Rock for {target}...{X}")
 
     try:
-        with httpx.Client(timeout=10.0) as client:
+        with create_sync_client(timeout=10.0) as client:
             response = client.get(url, params={param: target})
 
             if response.status_code == 200:

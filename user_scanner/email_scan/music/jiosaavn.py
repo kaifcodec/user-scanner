@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -36,7 +36,7 @@ async def _check(email: str) -> Result:
         'Accept-Encoding': "gzip"
     }
 
-    async with httpx.AsyncClient(timeout=20.0, http2=True) as client:
+    async with create_async_client(timeout=20.0, http2=True) as client:
         try:
             # Form-encoded POST request
             response = await client.post(url, data=payload, headers=headers, timeout=20.0)

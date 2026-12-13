@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import create_async_client
 import re
 from html import unescape
 from user_scanner.core.result import Result
@@ -70,7 +71,7 @@ async def _check(email: str) -> Result:
     )
 
     try:
-        async with httpx.AsyncClient(
+        async with create_async_client(
             timeout=15.0, follow_redirects=True, headers=headers
         ) as client:
             # 1. Load the sign-in page and extract form fields + action URL

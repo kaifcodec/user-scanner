@@ -1,6 +1,6 @@
 import httpx
 
-from user_scanner.core.helpers import get_global_timeout, get_proxy
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 BASE_URL = "https://medal.tv"
@@ -8,9 +8,7 @@ BASE_URL = "https://medal.tv"
 
 async def validate_medal(email: str) -> Result:
     try:
-        async with httpx.AsyncClient(
-            timeout=get_global_timeout() or 15.0, proxy=get_proxy()
-        ) as client:
+        async with create_async_client(timeout=15.0) as client:
             response = await client.post(
                 f"{BASE_URL}/api/users/email",
                 json={"email": email},

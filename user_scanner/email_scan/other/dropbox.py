@@ -1,6 +1,6 @@
 import contextlib
 
-import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
         "Content-Type": "application/json",
     }
 
-    async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+    async with create_async_client(timeout=15.0, follow_redirects=True) as client:
         # 1. Retrieve the CSRF token
         csrf_token_retrieval_response = await client.get(show_url, headers=headers)
 

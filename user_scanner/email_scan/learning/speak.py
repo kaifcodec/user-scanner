@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -11,7 +12,7 @@ async def validate_speak(email: str) -> Result:
         "?key=AIzaSyAbB_C9TGxqWryYcmx74MeTTeUXdUB4HU4"
     )
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             response = await client.post(
                 url,
                 json={

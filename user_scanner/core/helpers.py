@@ -11,6 +11,8 @@ import re
 import threading
 import functools
 import asyncio
+import contextlib
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Callable
 
@@ -704,6 +706,77 @@ def get_proxy_count() -> int:
     if _proxy_manager:
         return _proxy_manager.count()
     return 0
+
+
+_async_client_factory: ContextVar[Optional[Callable[..., httpx.AsyncClient]]] = ContextVar(
+    "_async_client_factory", default=None
+)
+
+
+@contextlib.contextmanager
+def scoped_async_client_factory(
+    factory: Optional[Callable[..., httpx.AsyncClient]],
+):
+    """Bind an async HTTP client factory for the active scan context."""
+    token = _async_client_factory.set(factory)
+    try:
+        yield
+    finally:
+        _async_client_factory.reset(token)
+
+
+def _apply_client_policy(
+    kwargs: Dict[str, Any],
+    *,
+    timeout: Optional[float] = None,
+    proxy_getter: Callable[[], Optional[str]] = get_proxy,
+    timeout_getter: Callable[[], Optional[float]] = get_global_timeout,
+) -> Dict[str, Any]:
+    """Apply configured proxy and timeout defaults to HTTPX client kwargs."""
+    if "proxy" not in kwargs and "proxies" not in kwargs:
+        proxy = proxy_getter()
+        if proxy:
+            kwargs["proxy"] = proxy
+
+    effective_timeout = timeout if timeout is not None else timeout_getter()
+    if effective_timeout is not None:
+        kwargs["timeout"] = effective_timeout
+
+    return kwargs
+
+
+def make_async_client_factory(
+    *,
+    timeout: Optional[float] = None,
+    proxy_getter: Callable[[], Optional[str]] = get_proxy,
+    timeout_getter: Callable[[], Optional[float]] = get_global_timeout,
+) -> Callable[..., httpx.AsyncClient]:
+    """Return a factory building httpx.AsyncClient instances with proxy/timeout policy."""
+
+    def _factory(**kwargs: Any) -> httpx.AsyncClient:
+        _apply_client_policy(
+            kwargs,
+            timeout=timeout,
+            proxy_getter=proxy_getter,
+            timeout_getter=timeout_getter,
+        )
+        return httpx.AsyncClient(**kwargs)
+
+    return _factory
+
+
+def create_async_client(**kwargs: Any) -> httpx.AsyncClient:
+    """Build an httpx.AsyncClient honoring the active scan factory or global defaults."""
+    factory = _async_client_factory.get()
+    if factory is None:
+        factory = make_async_client_factory()
+    return factory(**kwargs)
+
+
+def create_sync_client(**kwargs: Any) -> httpx.Client:
+    """Build an httpx.Client honoring configured global proxy and timeout defaults."""
+    _apply_client_policy(kwargs)
+    return httpx.Client(**kwargs)
 
 
 # Function to return random user agent

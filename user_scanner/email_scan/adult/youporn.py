@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 import re
 import secrets
 from user_scanner.core.result import Result
@@ -20,7 +20,7 @@ async def _check(email: str) -> Result:
         "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
     }
 
-    async with httpx.AsyncClient(http2=True, follow_redirects=True, timeout=15.0) as client:
+    async with create_async_client(http2=True, follow_redirects=True, timeout=15.0) as client:
         try:
             landing_resp = await client.get(register_url, headers=headers)
             token_match = re.search(

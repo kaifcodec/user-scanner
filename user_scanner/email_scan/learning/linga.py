@@ -4,6 +4,7 @@ import json
 import time
 
 import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -35,7 +36,7 @@ async def validate_linga(email: str) -> Result:
     body = json.dumps({"email": email}, separators=(",", ":"))
     timestamp = str(int(time.time() // 60))
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             response = await client.post(
                 url,
                 content=body,

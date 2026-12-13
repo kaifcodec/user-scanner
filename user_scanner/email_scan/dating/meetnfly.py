@@ -2,7 +2,7 @@ import re
 
 import httpx
 
-from user_scanner.core.helpers import get_global_timeout, get_proxy
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -10,9 +10,8 @@ async def validate_meetnfly(email: str) -> Result:
     """Loud: submit MeetnFly's password-reset form with an isolated cookie session."""
     show_url = "https://meetnfly.com/forgot-password"
     try:
-        async with httpx.AsyncClient(
-            proxy=get_proxy(),
-            timeout=get_global_timeout() or 15.0,
+        async with create_async_client(
+            timeout=15.0,
             follow_redirects=True,
             headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
         ) as client:

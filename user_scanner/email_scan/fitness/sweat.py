@@ -1,5 +1,4 @@
-import httpx
-from user_scanner.core.helpers import get_global_timeout, get_proxy
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -21,11 +20,7 @@ async def _check(email: str) -> Result:
         "Referer": "https://app.sweat.com/",
     }
 
-    async with httpx.AsyncClient(
-        http2=True,
-        timeout=get_global_timeout() or 15.0,
-        proxy=get_proxy(),
-    ) as client:
+    async with create_async_client(http2=True, timeout=15.0) as client:
         try:
             response = await client.post(url, json=payload, headers=headers)
 

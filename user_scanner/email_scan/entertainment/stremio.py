@@ -1,6 +1,6 @@
 import httpx
 from secrets import token_hex
-from user_scanner.core.helpers import get_global_timeout
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result, Status
 
 
@@ -16,7 +16,7 @@ async def validate_stremio(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=get_global_timeout() or 15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             async def probe(probe_email: str) -> Result:
                 response = await client.post(
                     url,

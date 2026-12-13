@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -8,7 +9,7 @@ URL = "https://be-lb-app.scaleabout.com/api/v1/auth/email/is_registered"
 async def validate_wisio(email: str) -> Result:
     show_url = "https://www.wisio.com"
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             response = await client.get(URL, params={"email": email})
     except httpx.HTTPError as exc:
         return Result.error(exc, url=show_url)

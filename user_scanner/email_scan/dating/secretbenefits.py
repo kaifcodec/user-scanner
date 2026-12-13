@@ -147,11 +147,7 @@ async def _check(email: str) -> Result:
     Check whether an email address is already registered on Secret Benefits
     by querying the signup flow in multiple steps.
     """
-    from user_scanner.core.helpers import get_global_timeout
-
-    timeout = get_global_timeout()
-    if timeout is None:
-        timeout = 15.0
+    from user_scanner.core.helpers import create_async_client
 
     show_url = "https://www.secretbenefits.com"
     signup_url = f"{show_url}/signup/man"
@@ -173,8 +169,8 @@ async def _check(email: str) -> Result:
     if not isinstance(email, str):
         return Result.error("Email must be a string", url=show_url)
 
-    async with httpx.AsyncClient(
-        http2=False, follow_redirects=True, timeout=timeout
+    async with create_async_client(
+        http2=False, follow_redirects=True, timeout=15.0
     ) as client:
         try:
             init_resp = await client.get(signup_url, headers=headers)

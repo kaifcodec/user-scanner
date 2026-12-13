@@ -3,7 +3,7 @@ import re
 
 import httpx
 
-from user_scanner.core.helpers import get_global_timeout
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -12,7 +12,7 @@ async def validate_stackb(email: str) -> Result:
     login_url = f"{show_url}/login"
 
     try:
-        async with httpx.AsyncClient(timeout=get_global_timeout() or 15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             login_response = await client.get(login_url)
             if login_response.status_code != 200:
                 return Result.error(

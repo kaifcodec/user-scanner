@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 import re
 from user_scanner.core.result import Result
 
@@ -23,7 +23,7 @@ async def _check(email: str) -> Result:
 
     try:
         # Using a unified client session context to automatically hold and pass back the _rubygems_session cookie
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with create_async_client(timeout=15.0, follow_redirects=True) as client:
 
             # Initialize session state and extract Rails CSRF token
             init_res = await client.get(url_signup, headers=headers)

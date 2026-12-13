@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 import json
 import random
 from datetime import datetime
@@ -43,7 +43,7 @@ async def _check(email: str) -> Result:
         'Env': json.dumps(env_data)
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=False) as client:
+    async with create_async_client(timeout=15.0, http2=False) as client:
         try:
             # Form-encoded POST request
             response = await client.post(url, data=payload, headers=headers, timeout=15.0)

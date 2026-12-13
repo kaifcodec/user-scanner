@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import create_async_client
 import random
 import string
 from user_scanner.core.result import Result
@@ -47,7 +47,7 @@ async def _check(email: str) -> Result:
         'content-type': "application/json; charset=UTF-8"
     }
 
-    async with httpx.AsyncClient(timeout=20.0, http2=True) as client:
+    async with create_async_client(timeout=20.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=20.0)
 

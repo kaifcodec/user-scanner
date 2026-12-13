@@ -1,6 +1,6 @@
 import secrets
 import uuid
-import httpx
+from user_scanner.core.helpers import create_async_client
 from user_scanner.core.result import Result
 
 
@@ -46,7 +46,7 @@ async def _check(email: str) -> Result:
         "wifi": "0",
     }
 
-    async with httpx.AsyncClient() as client:
+    async with create_async_client() as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=6.0)
 

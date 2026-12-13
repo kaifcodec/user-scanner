@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import create_async_client
 import re
 from user_scanner.core.result import Result
 
@@ -28,7 +29,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with create_async_client(timeout=15.0, follow_redirects=True) as client:
             init_res = await client.get(url, headers=headers)
 
             if init_res.status_code == 403:

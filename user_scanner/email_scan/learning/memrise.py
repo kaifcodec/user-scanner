@@ -1,6 +1,7 @@
 import re
 
 import httpx
+from user_scanner.core.helpers import create_async_client
 
 from user_scanner.core.result import Result
 
@@ -9,7 +10,7 @@ async def validate_memrise(email: str) -> Result:
     """Check Memrise's password reset form. Sends email for registered accounts."""
     url = "https://app.memrise.com/password/reset/"
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with create_async_client(timeout=15.0) as client:
             initial = await client.get(url)
             if initial.status_code != 200:
                 return Result.error(
