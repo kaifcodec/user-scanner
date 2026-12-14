@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.lovenudgeapp.com/api/register/check"
     show_url = "https://lovenudgeapp.com"
 
@@ -19,7 +19,7 @@ async def _check(email: str) -> Result:
         "Content-Type": "application/json",
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=6.0)
 
@@ -45,8 +45,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_lovenudge(email: str) -> Result:
+async def validate_lovenudge(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Love Nudge email validator. Checks register/check endpoint.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 import secrets
 from user_scanner.core.result import Result
@@ -8,7 +8,7 @@ def _generate_android_id() -> str:
     return secrets.token_hex(8)
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.getslowly.com/auth/email/passcode"
     show_url = "https://getslowly.com"
 
@@ -67,7 +67,7 @@ async def _check(email: str) -> Result:
         'Content-Type': "application/json"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
 
@@ -92,8 +92,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_slowly(email: str) -> Result:
+async def validate_slowly(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Slowly email validator. Note: This will send an email passcode to the target if the email exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,19 +1,16 @@
 import httpx
 
-from user_scanner.core.helpers import get_global_timeout, get_proxy
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def validate_jetpunk(email: str) -> Result:
+async def validate_jetpunk(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """Request a password reset. Registered accounts receive an email."""
     url = "https://www.jetpunk.com/api/send-forgot-password.php"
     show_url = "https://www.jetpunk.com"
 
     try:
-        async with httpx.AsyncClient(
-            timeout=get_global_timeout() or 15.0,
-            proxy=get_proxy(),
-        ) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(
                 url,
                 data={"email": email},

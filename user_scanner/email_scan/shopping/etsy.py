@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://www.etsy.com/api/v3/ajax/public/users/by-identity-optional"
     show_url = "https://www.etsy.com"
 
@@ -34,7 +34,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.get(url, params=params, headers=headers)
 
             if response.status_code == 403:
@@ -121,5 +121,5 @@ async def _check(email: str) -> Result:
         return Result.error(e, url=show_url)
 
 
-async def validate_etsy(email: str) -> Result:
-    return await _check(email)
+async def validate_etsy(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

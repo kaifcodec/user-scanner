@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://fbprod.flipboard.com/v1/flipboard/checkEmail/0"
     show_url = "https://flipboard.com"
 
@@ -24,7 +24,7 @@ async def _check(email: str) -> Result:
         'Accept-Encoding': "gzip"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=15.0)
 
@@ -58,8 +58,8 @@ async def _check(email: str) -> Result:
             return Result.error(str(e), url=show_url)
 
 
-async def validate_flipboard(email: str) -> Result:
+async def validate_flipboard(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Flipboard email validator.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

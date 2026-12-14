@@ -1,9 +1,10 @@
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import re
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://bbc.com"
     login_url = "https://account.bbc.com/auth/identifier/signin?realm=%2F&clientId=Account&action=register&ptrt=https%3A%2F%2Fwww.bbc.com%2F&userOrigin=BBCS_BBC&purpose=free"
     check_url = "https://account.bbc.com/auth/identifier/check"
@@ -15,7 +16,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
             response = await client.get(login_url, headers=headers)
 
             nonce_match = re.search(
@@ -63,5 +64,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_bbc(email: str) -> Result:
-    return await _check(email)
+async def validate_bbc(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

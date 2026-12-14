@@ -1,6 +1,6 @@
 import base64
 import secrets
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
@@ -8,7 +8,7 @@ def _generate_firebase_uuid() -> str:
     return base64.urlsafe_b64encode(secrets.token_bytes(16)).decode("utf-8").rstrip("=").replace("-", "_")
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.dollarfix.com/core-userinfo/user_center/apkLogin"
     show_url = "https://dollarfix.com"
 
@@ -40,7 +40,7 @@ async def _check(email: str) -> Result:
         'content-type': "application/json; charset=utf-8"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
 
@@ -64,8 +64,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_dollarfix(email: str) -> Result:
+async def validate_dollarfix(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     DollarFix email validator.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

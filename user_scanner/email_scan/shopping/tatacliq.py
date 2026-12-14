@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.tatadigital.com/api/v2/sso/check-email"
     show_url = "https://tatadigital.com"
 
@@ -20,7 +20,7 @@ async def _check(email: str) -> Result:
         "content-type": "application/json; charset=UTF-8",
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=6.0)
 
@@ -58,9 +58,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_tatacliq(email: str) -> Result:
+async def validate_tatacliq(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Tata CLiQ (Tata Neu / Tata Digital SSO) email validator.
     Checks check-email endpoint without sending OTP (sendOtp=False).
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,8 +1,9 @@
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://codewars.com"
     url = "https://www.codewars.com/join"
 
@@ -32,7 +33,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
             response = await client.post(url, params=params, data=payload, headers=headers)
             html = response.text
 
@@ -50,5 +51,5 @@ async def _check(email: str) -> Result:
         return Result.error(f"Unexpected Exception: {e}")
 
 
-async def validate_codewars(email: str) -> Result:
-    return await _check(email)
+async def validate_codewars(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

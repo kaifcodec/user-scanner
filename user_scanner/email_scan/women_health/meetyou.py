@@ -1,5 +1,5 @@
 import time
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
@@ -8,7 +8,7 @@ def _generate_timestamp() -> str:
     return str(int(time.time() * 1000))
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://ad.meetyouintl.com/v2/email_check"
     show_url = "https://www.meetyouintl.com"
 
@@ -45,7 +45,7 @@ async def _check(email: str) -> Result:
         'session-id': ts
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=6.0)
 
@@ -70,8 +70,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_meetyou(email: str) -> Result:
+async def validate_meetyou(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     MeetYou email validator. Checks email_check endpoint for account existence.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

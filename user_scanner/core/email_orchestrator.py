@@ -1,57 +1,27 @@
 import asyncio
-import httpx
+import inspect
 from pathlib import Path
 from types import ModuleType
-from typing import Callable, Dict, List, Optional, Set, Union
+from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 from colorama import Fore, Style
 
 from user_scanner.core.helpers import (
+    AsyncClientFactory,
     ScanConfig,
     find_category,
-    get_proxy,
+    get_global_timeout,
     get_scan_func,
     get_site_name,
     is_loud,
     load_categories,
     load_modules,
-    get_global_timeout,
+    make_async_client_factory,
 )
 from user_scanner.core import limits
 from user_scanner.core.result import Result
 from user_scanner.core.terminal import scanning_description
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
-
-# Monkey-patch httpx clients to automatically use proxies for email scans
-_original_async_client_init = httpx.AsyncClient.__init__
-_original_client_init = httpx.Client.__init__
-
-def _patched_async_client_init(self, *args, **kwargs):
-    if "proxy" not in kwargs and "proxies" not in kwargs:
-        proxy = get_proxy()
-        if proxy:
-            kwargs["proxy"] = proxy
-            
-    global_timeout = get_global_timeout()
-    if global_timeout is not None:
-        kwargs["timeout"] = global_timeout
-        
-    _original_async_client_init(self, *args, **kwargs)
-
-def _patched_client_init(self, *args, **kwargs):
-    if "proxy" not in kwargs and "proxies" not in kwargs:
-        proxy = get_proxy()
-        if proxy:
-            kwargs["proxy"] = proxy
-            
-    global_timeout = get_global_timeout()
-    if global_timeout is not None:
-        kwargs["timeout"] = global_timeout
-        
-    _original_client_init(self, *args, **kwargs)
-
-httpx.AsyncClient.__init__ = _patched_async_client_init  # type: ignore[method-assign]
-httpx.Client.__init__ = _patched_client_init  # type: ignore[method-assign]
 
 
 # Concurrency control
@@ -70,6 +40,7 @@ async def _async_worker(
     printed_cats: Optional[Set] = None,
     cat_override: Optional[str] = None,
     on_start: Optional[Callable[[str], None]] = None,
+    client_factory: Optional[AsyncClientFactory] = None,
 ) -> Result:
     async with sem:
         site_name = get_site_name(module)
@@ -94,12 +65,15 @@ async def _async_worker(
             return Result.skipped().update(**params)
 
         try:
-            import inspect
-            module_timeout = (get_global_timeout() or 15.0) + 10.0
+            effective_timeout = configs.timeout if configs.timeout is not None else get_global_timeout()
+            module_timeout = (effective_timeout or 15.0) + 10.0
             # Validators with an optional loud step take the scan policy as an argument
-            kwargs = {}
-            if "allow_loud" in inspect.signature(func).parameters:
+            kwargs: Dict[str, Any] = {}
+            sig_params = inspect.signature(func).parameters
+            if "allow_loud" in sig_params:
                 kwargs["allow_loud"] = configs.allow_loud
+            if client_factory is not None and "client_factory" in sig_params:
+                kwargs["client_factory"] = client_factory
             if inspect.iscoroutinefunction(func):
                 result = await asyncio.wait_for(func(email, **kwargs), timeout=module_timeout)
             else:
@@ -137,6 +111,8 @@ async def _run_batch(
         display_cat = cat.capitalize()
         category_map.setdefault(display_cat, []).append(module)
 
+    client_factory = make_async_client_factory(timeout=configs.timeout)
+
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -163,6 +139,7 @@ async def _run_batch(
                         configs,
                         cat_override=cat_name,
                         on_start=on_start_cb,
+                        client_factory=client_factory,
                     )
                 )
                 t.add_done_callback(lambda t: progress.advance(task_id))
@@ -261,6 +238,8 @@ async def _run_email_full_batch_async(email: str, configs: ScanConfig) -> List[R
         total_tasks += len(modules)
 
     # 2. Await tasks category by category to stream grouped output
+    client_factory = make_async_client_factory(timeout=configs.timeout)
+
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -286,6 +265,7 @@ async def _run_email_full_batch_async(email: str, configs: ScanConfig) -> List[R
                         configs,
                         cat_override=display_name,
                         on_start=on_start_cb,
+                        client_factory=client_factory,
                     )
                 )
                 t.add_done_callback(lambda t: progress.advance(task_id))

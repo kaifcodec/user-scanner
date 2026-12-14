@@ -16,6 +16,8 @@ from typing import Any, Callable
 
 import httpx
 
+AsyncClientFactory = Callable[..., httpx.AsyncClient]
+
 # Pragmatic RFC 5322 / email-validator-style syntax check: an unquoted
 # dot-atom local part, a dotted host name, and an alphabetic TLD. It does not
 # accept quoted local parts, IP-address literals, or internationalized (IDN)
@@ -704,6 +706,50 @@ def get_proxy_count() -> int:
     if _proxy_manager:
         return _proxy_manager.count()
     return 0
+
+
+def _apply_client_policy(
+    kwargs: Dict[str, Any],
+    *,
+    timeout: Optional[float] = None,
+    proxy_getter: Callable[[], Optional[str]] = get_proxy,
+    timeout_getter: Callable[[], Optional[float]] = get_global_timeout,
+) -> None:
+    """Apply configured proxy and timeout defaults to HTTPX client kwargs."""
+    if "proxy" not in kwargs and "proxies" not in kwargs:
+        proxy = proxy_getter()
+        if proxy:
+            kwargs["proxy"] = proxy
+
+    effective_timeout = timeout if timeout is not None else timeout_getter()
+    if effective_timeout is not None:
+        kwargs["timeout"] = effective_timeout
+
+
+def make_async_client_factory(
+    *,
+    timeout: Optional[float] = None,
+    proxy_getter: Callable[[], Optional[str]] = get_proxy,
+    timeout_getter: Callable[[], Optional[float]] = get_global_timeout,
+) -> AsyncClientFactory:
+    """Return a factory building httpx.AsyncClient instances with proxy/timeout policy."""
+
+    def _factory(**kwargs: Any) -> httpx.AsyncClient:
+        _apply_client_policy(
+            kwargs,
+            timeout=timeout,
+            proxy_getter=proxy_getter,
+            timeout_getter=timeout_getter,
+        )
+        return httpx.AsyncClient(**kwargs)
+
+    return _factory
+
+
+def create_async_client(**kwargs: Any) -> httpx.AsyncClient:
+    """Build an httpx.AsyncClient honoring configured global defaults."""
+    _apply_client_policy(kwargs)
+    return httpx.AsyncClient(**kwargs)
 
 
 # Function to return random user agent

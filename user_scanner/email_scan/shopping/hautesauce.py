@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://www.buyhautesauce.com/api/2024-04/graphql.json"
     show_url = "https://www.buyhautesauce.com"
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
         'x-shopify-storefront-access-token': "7b89272b5ed5a3ff00ad881bf63b130a"
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=6.0)
 
@@ -69,8 +69,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_hautesauce(email: str) -> Result:
+async def validate_hautesauce(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Haute Sauce email validator. Checks Shopify storefront customerCreate mutation.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

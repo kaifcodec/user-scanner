@@ -1,6 +1,6 @@
 import time
 import secrets
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
@@ -19,7 +19,7 @@ def _generate_random_param() -> str:
     return str(secrets.randbelow(900000000000) + 100000000000)
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://account.glowing.com/a/v3/users/signup_email"
     show_url = "https://glowing.com"
 
@@ -63,7 +63,7 @@ async def _check(email: str) -> Result:
         'x-sub-app-version': "11.22.1"
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             # Note: User's example used data=payload, which means form-encoded POST
             response = await client.post(url, params=params, data=payload, headers=headers, timeout=6.0)
@@ -89,8 +89,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_glow(email: str) -> Result:
+async def validate_glow(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Glow / Emma email validator. Checks signup_email endpoint.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)
