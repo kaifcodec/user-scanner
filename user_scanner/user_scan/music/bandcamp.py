@@ -1,9 +1,13 @@
-from user_scanner.core.orchestrator import generic_validate, Result
+from urllib.parse import quote
+
+from user_scanner.core.impersonate import impersonate_validate
+from user_scanner.core.result import Result
 
 
-def validate_bandcamp(user):
-    url = f"https://bandcamp.com/{user}"
-    show_url = f"https://bandcamp.com/{user}"
+def validate_bandcamp(user: str) -> Result:
+    encoded_user = quote(user, safe="")
+    url = f"https://bandcamp.com/{encoded_user}"
+    show_url = f"https://bandcamp.com/{encoded_user}"
 
     def process(response):
         if response.status_code == 200 and "fan_data" in response.text:
@@ -44,9 +48,19 @@ def validate_bandcamp(user):
                 pass
             return Result.taken(extra=extra, media=media)
 
-        if response.status_code == 404 or "not-found" in response.text:
+        if response.status_code == 404 and (
+            "Sorry, that something isn\u2019t here." in response.text
+            or "Sorry, that something isn't here." in response.text
+            or "not-found" in response.text
+        ):
             return Result.available()
 
         return Result.error(f"Unexpected response status: {response.status_code}")
 
-    return generic_validate(url, process, show_url=show_url)
+    return impersonate_validate(
+        url,
+        process,
+        warmup_url="https://bandcamp.com/",
+        show_url=show_url,
+        allow_redirects=True,
+    )
