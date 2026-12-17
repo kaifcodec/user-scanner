@@ -57,18 +57,6 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 ---
 
 <p align="center">
-  <a href="https://proxy-seller.com/?partner=A711D0DB08424F5A" target="_blank">
-    <img width="750" style="max-width: 100%; height: auto;" alt="Proxy-Seller Banner" src="https://github.com/user-attachments/assets/d6f7db09-f532-4b51-82fb-8d3d976fe1d5" />
-  </a>
-  <br>
-  <strong>Get reliable proxies for web scraping and automation. Use promo code <em>KAIF15</em> for 15% OFF!</strong>
-  <br>
-  <a href="https://proxy-seller.com/?partner=A711D0DB08424F5A" target="_blank"><strong>Get Started with 15% OFF →</strong></a>
-</p>
-
----
-
-<p align="center">
   <a href="https://mangoproxy.com/?utm_source=kaifcodec&utm_medium=partner&utm_campaign=kaifcodec_github" target="_blank">
     <img width="700" style="max-width: 100%; height: auto;" alt="MangoProxy Banner" src="https://github.com/user-attachments/assets/a4fb6560-3dc7-4ab9-af45-edecc190dc48" />
   </a>
