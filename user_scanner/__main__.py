@@ -461,10 +461,12 @@ def main():
             # Validate email formats
             valid_emails = []
             for email in emails:
-                if is_valid_email(email):
-                    valid_emails.append(email)
-                else:
-                    print(f"{Y}[!] Skipping invalid email format: {email}{X}")
+                try:
+                    valid_emails.append(limits.check_email(email))
+                except ValueError:
+                    print(
+                        f"{Y}[!] Skipping invalid email format: {strip_terminal_controls(email)}{X}"
+                    )
 
             if not valid_emails:
                 print(f"{R}[✘] Error: No valid emails found in {args.email_file}{X}")
@@ -485,11 +487,21 @@ def main():
     elif args.username_file:
         try:
             with open(args.username_file, "r", encoding="utf-8") as f:
-                usernames = [
-                    line.strip()
-                    for line in f
-                    if line.strip() and not line.startswith("#")
+                raw_usernames = [
+                    raw_line.rstrip("\r\n").strip()
+                    for raw_line in f
+                    if raw_line.rstrip("\r\n").strip()
+                    and not raw_line.rstrip("\r\n").strip().startswith("#")
                 ]
+            usernames = []
+            for username in raw_usernames:
+                try:
+                    usernames.append(limits.check_username(username))
+                except ValueError as e:
+                    print(
+                        f"{Y}[!] Skipping invalid username ({e}): "
+                        f"{strip_terminal_controls(username)[:64]}{X}"
+                    )
             if not usernames:
                 print(
                     f"{R}[✘] Error: No valid usernames found in {args.username_file}{X}"
@@ -508,9 +520,18 @@ def main():
             sys.exit(1)
     else:
         is_email = args.email is not None or bool(email_domains)
-        if args.email and not is_valid_email(args.email):
-            print(R + "[✘] Error: Invalid email format." + X)
-            sys.exit(1)
+        if args.email is not None:
+            try:
+                args.email = limits.check_email(args.email)
+            except ValueError as e:
+                print(f"{R}[✘] Error: {e}.{X}")
+                sys.exit(1)
+        elif args.username is not None:
+            try:
+                args.username = limits.check_username(args.username)
+            except ValueError as e:
+                print(f"{R}[✘] Error: {e}.{X}")
+                sys.exit(1)
 
         target_name = args.username or args.email
         targets_found = [target_name]
@@ -549,6 +570,20 @@ def main():
         targets = valid_targets
         if not targets:
             print(f"{R}[✘] Error: No valid generated emails found.{X}")
+            sys.exit(1)
+    elif not is_email:
+        valid_targets = []
+        for target in targets:
+            try:
+                valid_targets.append(limits.check_username(target))
+            except ValueError as e:
+                print(
+                    f"{Y}[!] Skipping invalid generated username ({e}): "
+                    f"{strip_terminal_controls(target)[:64]}{X}"
+                )
+        targets = valid_targets
+        if not targets:
+            print(f"{R}[✘] Error: No valid generated usernames found.{X}")
             sys.exit(1)
 
     results = []

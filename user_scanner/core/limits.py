@@ -1,18 +1,50 @@
-"""Bounds for the numeric scan options, shared by the CLI and the MCP server.
+"""Bounds and boundary validation for scan inputs, shared by the CLI and the MCP server.
 
 Every public entry point validates these values itself instead of relying on
 what a downstream library happens to do with them: ``islice`` raises on a
-negative stop, ``time.sleep`` on a negative delay, and a falsy timeout is
-silently replaced by the default (``get_global_timeout() or 15.0``).
+negative stop, ``time.sleep`` on a negative delay, a falsy timeout is silently
+replaced by the default (``get_global_timeout() or 15.0``), and unvalidated
+targets or proxy lists waste third-party traffic or exhaust memory.
 
 Each check returns the normalized value or raises ``ValueError`` with a
-message that names the option, so the CLI can turn it into an argparse
-usage error and the MCP server can return it to the client unchanged.
+message that names the option, so the CLI can turn it into an error message
+and the MCP server can return it to the client unchanged.
 """
 
 import math
+import re
 import sys
+import unicodedata
 from typing import Any, Optional
+from urllib.parse import urlsplit
+
+# Pragmatic RFC 5322 / email-validator-style syntax check: an unquoted
+# dot-atom local part, a dotted host name, and an alphabetic TLD. It does not
+# accept quoted local parts, IP-address literals, or internationalized (IDN)
+# domains — none of which the scanners target.
+_EMAIL_LOCAL = r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*"
+_EMAIL_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+EMAIL_RE = re.compile(rf"{_EMAIL_LOCAL}@(?:{_EMAIL_LABEL}\.)+[A-Za-z]{{2,63}}")
+
+# RFC 5321 maximum length for an email address.
+MAX_EMAIL_LENGTH = 254
+
+# Maximum length for a single username target. Platform handles are much
+# shorter; bounding at 255 keeps unusual inputs and patterns working while
+# rejecting huge strings before they hit logs, formatters, or validators.
+MAX_USERNAME_LENGTH = 255
+
+# Maximum length for a category or module scope identifier.
+MAX_SCOPE_LENGTH = 128
+
+# Maximum number of proxy URLs accepted for a single scan (CLI file or MCP).
+MAX_PROXIES = 1000
+
+# Maximum length for a single proxy URL entry.
+MAX_PROXY_LENGTH = 2048
+
+# Proxy URL schemes supported by httpx / curl_cffi transports.
+ALLOWED_PROXY_SCHEMES = frozenset({"http", "https", "socks4", "socks4a", "socks5", "socks5h"})
 
 # Longest timeout or delay accepted, in seconds. A larger value is far more
 # likely a typo (milliseconds, an extra zero) than an intended hour-long wait.
@@ -37,6 +69,147 @@ MAX_CROSS_SWEEP = 20
 # still covers the default sweep of 3 and stops a pivot graph from
 # multiplying past it.
 MAX_CROSS_CALLS = 4000
+
+_DISALLOWED_UNICODE_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+
+
+def _has_control_chars(text: str) -> bool:
+    """Return True if ``text`` contains C0/C1 controls, bidi/format chars, or line separators."""
+    return any(unicodedata.category(ch) in _DISALLOWED_UNICODE_CATEGORIES for ch in text)
+
+
+def is_valid_email(email: str) -> bool:
+    if not isinstance(email, str) or not email or len(email) > MAX_EMAIL_LENGTH:
+        return False
+    local, _, domain = email.rpartition("@")
+    if len(local) > 64 or len(domain) > 253:
+        return False
+    return bool(EMAIL_RE.fullmatch(email))
+
+
+def check_username(value: Any) -> str:
+    """Validate a username target for type, emptiness, length, and control characters."""
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid username value: expected string, got {type(value).__name__}")
+    if not value or not value.strip():
+        raise ValueError("Username must not be empty")
+    if len(value) > MAX_USERNAME_LENGTH:
+        raise ValueError(
+            f"Username must be at most {MAX_USERNAME_LENGTH} characters, got {len(value)}"
+        )
+    if _has_control_chars(value):
+        raise ValueError("Username must not contain control characters")
+    return value
+
+
+def check_email(value: Any) -> str:
+    """Validate an email target for type, length, control characters, and RFC syntax."""
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid email value: expected string, got {type(value).__name__}")
+    if not value or not value.strip():
+        raise ValueError("Email must not be empty")
+    if len(value) > MAX_EMAIL_LENGTH:
+        raise ValueError(
+            f"Email must be at most {MAX_EMAIL_LENGTH} characters, got {len(value)}"
+        )
+    if _has_control_chars(value):
+        raise ValueError("Email must not contain control characters")
+    if not is_valid_email(value):
+        raise ValueError("Invalid email format")
+    return value
+
+
+def check_bool(name: str, value: Any) -> bool:
+    """Return ``value`` only if it is strictly a ``bool`` (reject truthy strings/ints)."""
+    if not isinstance(value, bool):
+        raise ValueError(f"Invalid {name} value: expected boolean, got {type(value).__name__}")
+    return value
+
+
+def check_choice(name: str, value: Any, choices: tuple[str, ...]) -> str:
+    """Return ``value`` if it is a string present in ``choices``."""
+    if not isinstance(value, str) or value not in choices:
+        allowed = ", ".join(repr(c) for c in choices)
+        raise ValueError(f"Invalid {name} value: {value!r}. Expected one of: {allowed}")
+    return value
+
+
+def check_scope_name(name: str, value: Any) -> Optional[str]:
+    """Validate an optional ``category`` or ``module`` string."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid {name} value: expected string, got {type(value).__name__}")
+    if value == "":
+        return None
+    if len(value) > MAX_SCOPE_LENGTH:
+        raise ValueError(
+            f"{name.capitalize()} must be at most {MAX_SCOPE_LENGTH} characters, got {len(value)}"
+        )
+    if _has_control_chars(value):
+        raise ValueError(f"{name.capitalize()} must not contain control characters")
+    return value
+
+
+def check_proxy_url(value: Any) -> str:
+    """Validate and normalize a single proxy URL entry."""
+    if not isinstance(value, str):
+        raise ValueError(f"Invalid proxy URL: expected string, got {type(value).__name__}")
+    if _has_control_chars(value):
+        raise ValueError("Proxy URL must not contain control characters")
+    entry = value.strip()
+    if not entry:
+        raise ValueError("Proxy URL must not be empty")
+    if len(entry) > MAX_PROXY_LENGTH:
+        raise ValueError(
+            f"Proxy URL must be at most {MAX_PROXY_LENGTH} characters, got {len(entry)}"
+        )
+    if any(ch.isspace() for ch in entry):
+        raise ValueError(f"Invalid proxy URL: {entry!r}")
+
+    normalized = entry if "://" in entry else "http://" + entry
+    try:
+        parsed = urlsplit(normalized)
+        _ = parsed.port
+    except ValueError as e:
+        raise ValueError(f"Invalid proxy URL: {entry!r}") from e
+
+    if parsed.scheme.lower() not in ALLOWED_PROXY_SCHEMES or not parsed.hostname:
+        raise ValueError(f"Invalid proxy URL: {entry!r}")
+    return normalized
+
+
+def check_proxies(value: Any) -> list[str]:
+    """Validate a list of proxy URLs with strict type, length, and count bounds."""
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(
+            f"Invalid proxies value: expected list of strings, got {type(value).__name__}"
+        )
+    if len(value) > MAX_PROXIES:
+        raise ValueError(
+            f"Proxies list must contain at most {MAX_PROXIES} entries, got {len(value)}"
+        )
+    if not value:
+        return []
+
+    normalized: list[str] = []
+    for item in value:
+        if not isinstance(item, str):
+            raise ValueError(
+                f"Invalid proxy entry: expected string, got {type(item).__name__}"
+            )
+        if _has_control_chars(item):
+            raise ValueError("Proxy URL must not contain control characters")
+        stripped = item.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        normalized.append(check_proxy_url(stripped))
+
+    if not normalized:
+        raise ValueError("No valid proxies found in list")
+    return normalized
 
 
 def check_int(name: str, value: Any, minimum: int, maximum: Optional[int] = None) -> int:

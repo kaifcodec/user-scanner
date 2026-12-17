@@ -18,7 +18,12 @@ from user_scanner.core.helpers import (
     set_proxy_manager,
     set_global_timeout,
 )
-from user_scanner.core.cross_scan import run_cross_scan, CrossScanConfig
+from user_scanner.core.cross_scan import (
+    EMAIL_CHOICES,
+    LINK_CHOICES,
+    CrossScanConfig,
+    run_cross_scan,
+)
 from user_scanner.core.orchestrator import (
     run_user_full,
     run_user_category,
@@ -122,23 +127,37 @@ def _validate_scope(
 
 
 async def execute_scan(arguments: dict, is_email: bool) -> list[types.TextContent]:
-    target_key = "email" if is_email else "username"
-    target = arguments.get(target_key)
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be a JSON object")
 
-    if not target:
+    target_key = "email" if is_email else "username"
+    raw_target = arguments.get(target_key)
+
+    if raw_target is None or raw_target == "":
         raise ValueError(f"Missing '{target_key}' argument")
 
-    category = arguments.get("category")
-    module_name = arguments.get("module")
-    allow_loud = arguments.get("allow_loud", False)
-    no_nsfw = arguments.get("no_nsfw", False)
-    proxies = arguments.get("proxies")
+    # Shared boundary validation with the CLI (user_scanner/core/limits.py)
+    target = (
+        limits.check_email(raw_target)
+        if is_email
+        else limits.check_username(raw_target)
+    )
+
+    category = limits.check_scope_name("category", arguments.get("category"))
+    module_name = limits.check_scope_name("module", arguments.get("module"))
+    allow_loud = limits.check_bool("allow_loud", arguments.get("allow_loud", False))
+    no_nsfw = limits.check_bool("no_nsfw", arguments.get("no_nsfw", False))
+    proxies = limits.check_proxies(arguments.get("proxies"))
     timeout = arguments.get("timeout")
     concurrency = arguments.get("concurrency")
 
-    cross_scan = arguments.get("cross_scan", False)
-    cross_links = arguments.get("cross_links", "all")
-    cross_emails = arguments.get("cross_emails", "verified")
+    cross_scan = limits.check_bool("cross_scan", arguments.get("cross_scan", False))
+    cross_links = limits.check_choice(
+        "cross_links", arguments.get("cross_links", "all"), LINK_CHOICES
+    )
+    cross_emails = limits.check_choice(
+        "cross_emails", arguments.get("cross_emails", "verified"), EMAIL_CHOICES
+    )
     cross_depth = arguments.get("cross_depth", 1)
     cross_sweep = arguments.get("cross_sweep", 3)
 
@@ -273,8 +292,10 @@ def _run_scan(
 
 
 async def handle_list_available_modules(arguments: dict) -> list[types.TextContent]:
-    is_email = arguments.get("is_email", False)
-    no_nsfw = arguments.get("no_nsfw", False)
+    if not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be a JSON object")
+    is_email = limits.check_bool("is_email", arguments.get("is_email", False))
+    no_nsfw = limits.check_bool("no_nsfw", arguments.get("no_nsfw", False))
     categories = load_categories(is_email=is_email, no_nsfw=no_nsfw)
 
     output: dict[str, Any] = {
@@ -292,8 +313,10 @@ async def handle_list_available_modules(arguments: dict) -> list[types.TextConte
 
 async def call_tool(name: str, arguments: dict | None) -> list[types.TextContent]:
     """Route the tool call to the correct handler."""
-    if not arguments:
+    if arguments is None:
         arguments = {}
+    elif not isinstance(arguments, dict):
+        raise ValueError("Tool arguments must be a JSON object")
 
     if name == "scan_username":
         return await execute_scan(arguments, is_email=False)

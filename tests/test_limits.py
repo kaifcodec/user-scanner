@@ -109,3 +109,101 @@ def test_seconds_reject_non_numbers(check):
     for value in ["abc", "", None, True]:
         with pytest.raises(ValueError, match="Invalid"):
             check(value)
+
+
+def test_check_username_accepts_normal_and_unicode():
+    for value in ["alice", "user_123", "tést_用户", "a" * limits.MAX_USERNAME_LENGTH]:
+        assert limits.check_username(value) == value
+
+
+@pytest.mark.parametrize(
+    "bad, match",
+    [
+        (None, "expected string"),
+        (123, "expected string"),
+        (True, "expected string"),
+        (["alice"], "expected string"),
+        ("", "must not be empty"),
+        ("   ", "must not be empty"),
+        ("a" * (limits.MAX_USERNAME_LENGTH + 1), "at most"),
+        ("é" * (limits.MAX_USERNAME_LENGTH + 1), "at most"),
+        ("alice\x00bob", "control characters"),
+        ("alice\nbob", "control characters"),
+        ("alice\rbob", "control characters"),
+        ("alice\tbob", "control characters"),
+        ("\x1b[31malice", "control characters"),
+        ("alice\x7f", "control characters"),
+        ("alice\u0085bob", "control characters"),
+        ("alice\u202ebob", "control characters"),
+        ("alice\u200bbob", "control characters"),
+        ("alice\u2028bob", "control characters"),
+    ],
+)
+def test_check_username_rejects_malformed_and_oversized(bad, match):
+    with pytest.raises(ValueError, match=match):
+        limits.check_username(bad)
+
+
+def test_check_email_accepts_valid_and_rejects_invalid():
+    assert limits.check_email("user+tag@example.com") == "user+tag@example.com"
+
+    bad_cases = [
+        (None, "expected string"),
+        (42, "expected string"),
+        (True, "expected string"),
+        ("", "must not be empty"),
+        ("   ", "must not be empty"),
+        ("not-an-email", "Invalid email format"),
+        ("user@localhost", "Invalid email format"),
+        ("user@example.com\n", "control characters"),
+        ("user\x00@example.com", "control characters"),
+        ("user\u202e@example.com", "control characters"),
+        ("a" * 245 + "@example.com", "at most 254"),
+        ("a" * 65 + "@example.com", "Invalid email format"),
+    ]
+    for bad, match in bad_cases:
+        with pytest.raises(ValueError, match=match):
+            limits.check_email(bad)
+
+
+def test_check_bool_requires_strict_bool():
+    assert limits.check_bool("allow_loud", True) is True
+    assert limits.check_bool("allow_loud", False) is False
+    for bad in ["true", "false", 1, 0, None, [], {}]:
+        with pytest.raises(ValueError, match="expected boolean"):
+            limits.check_bool("allow_loud", bad)
+
+
+def test_check_choice_enforces_allowed_values():
+    assert limits.check_choice("cross_links", "verified", ("all", "verified", "none")) == "verified"
+    for bad in ["invalid", "", True, 1, None]:
+        with pytest.raises(ValueError, match="Invalid cross_links value"):
+            limits.check_choice("cross_links", bad, ("all", "verified", "none"))
+
+
+def test_check_proxies_validates_type_count_and_urls():
+    assert limits.check_proxies(None) == []
+    assert limits.check_proxies([]) == []
+    assert limits.check_proxies(["127.0.0.1:8080", "socks5://proxy.example.com:1080"]) == [
+        "http://127.0.0.1:8080",
+        "socks5://proxy.example.com:1080",
+    ]
+
+    with pytest.raises(ValueError, match="expected list"):
+        limits.check_proxies("http://127.0.0.1:8080")
+    with pytest.raises(ValueError, match="expected string"):
+        limits.check_proxies([123])
+    with pytest.raises(ValueError, match="at most"):
+        limits.check_proxies(["http://127.0.0.1:8080"] * (limits.MAX_PROXIES + 1))
+    with pytest.raises(ValueError, match="No valid proxies"):
+        limits.check_proxies(["   ", "# comment"])
+    with pytest.raises(ValueError, match="control characters"):
+        limits.check_proxies(["http://127.0.0.1:8080\r\nX-Test: 1"])
+    with pytest.raises(ValueError, match="Invalid proxy URL"):
+        limits.check_proxies(["file:///etc/passwd"])
+    with pytest.raises(ValueError, match="Invalid proxy URL"):
+        limits.check_proxies(["http://"])
+    with pytest.raises(ValueError, match="Invalid proxy URL"):
+        limits.check_proxies(["http://127.0.0.1:99999"])
+    with pytest.raises(ValueError, match="at most"):
+        limits.check_proxies(["http://" + "a" * limits.MAX_PROXY_LENGTH + ".com"])
