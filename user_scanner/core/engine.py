@@ -1,10 +1,12 @@
 import asyncio
+import contextvars
 import inspect
 import concurrent.futures
 
 from typing import List
 from types import ModuleType
 from user_scanner.core.result import Result
+from user_scanner.core.orchestrator import _ensure_client_pool
 from user_scanner.core.helpers import (
     ScanConfig,
     find_category,
@@ -65,7 +67,8 @@ async def check(module: ModuleType, target: str, configs: ScanConfig | None = No
             result = await func(target)
         else:
             loop = asyncio.get_running_loop()
-            result = await loop.run_in_executor(_shared_executor, func, target)
+            ctx = contextvars.copy_context()
+            result = await loop.run_in_executor(_shared_executor, ctx.run, func, target)
     except Exception as e:
         result = Result.error(e)
 
@@ -87,11 +90,12 @@ async def check_category(
         raise ValueError(f"Category '{category_name}' not found in {mode}")
 
     modules = load_modules(cat_path)
-    if configs is None:
-        tasks = [check(m, target) for m in modules]
-    else:
-        tasks = [check(m, target, configs) for m in modules]
-    return list(await asyncio.gather(*tasks))
+    with _ensure_client_pool():
+        if configs is None:
+            tasks = [check(m, target) for m in modules]
+        else:
+            tasks = [check(m, target, configs) for m in modules]
+        return list(await asyncio.gather(*tasks))
 
 
 async def check_all(
@@ -100,13 +104,14 @@ async def check_all(
     categories = _categories(is_email, configs or ScanConfig())
     results = []
 
-    if configs is None:
-        all_tasks = [check_category(cat_name, target, is_email) for cat_name in categories.keys()]
-    else:
-        all_tasks = [
-            check_category(cat_name, target, is_email, configs) for cat_name in categories.keys()
-        ]
-    nested_results = await asyncio.gather(*all_tasks)
+    with _ensure_client_pool():
+        if configs is None:
+            all_tasks = [check_category(cat_name, target, is_email) for cat_name in categories.keys()]
+        else:
+            all_tasks = [
+                check_category(cat_name, target, is_email, configs) for cat_name in categories.keys()
+            ]
+        nested_results = await asyncio.gather(*all_tasks)
 
     for sublist in nested_results:
         results.extend(sublist)

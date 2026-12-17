@@ -137,3 +137,313 @@ def test_set_concurrency_accepts_the_maximum():
         assert orchestrator._shared_executor._max_workers == 1000
     finally:
         orchestrator.set_concurrency(original)
+
+
+def test_set_concurrency_reuses_executor_when_worker_cap_unchanged():
+    import user_scanner.core.orchestrator as orchestrator
+
+    original = orchestrator.MAX_CONCURRENT_REQUESTS
+    try:
+        orchestrator.set_concurrency(60)
+        exec_before = orchestrator._shared_executor
+        orchestrator.set_concurrency(60)
+        orchestrator.set_concurrency(10)
+        assert orchestrator._shared_executor is exec_before
+    finally:
+        orchestrator.set_concurrency(original)
+
+
+def test_rotating_proxies_across_scans_closes_all_clients_and_stays_bounded(monkeypatch):
+    import httpx
+    from user_scanner.core import helpers
+
+    created: list[object] = []
+
+    class TrackingClient:
+        def __init__(self, *, http2=False, proxy=None, verify=True):
+            self.http2 = http2
+            self.proxy = proxy
+            self.verify = verify
+            self.closed = False
+            self.requests = 0
+            created.append(self)
+
+        def request(self, method, url, **kwargs):
+            assert not self.closed, "Client must not be used after close()"
+            self.requests += 1
+            return SimpleNamespace(status_code=200)
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(httpx, "Client", TrackingClient)
+    monkeypatch.setattr(orchestrator, "DEFAULT_CLIENT_POOL_SIZE", 4)
+
+    # Rotate through 3 distinct proxy batches across 3 sequential scans
+    try:
+        for batch in range(3):
+            proxies = [f"http://127.0.0.1:{9000 + batch * 20 + i}" for i in range(10)]
+            helpers.set_proxy_manager(proxies=proxies)
+
+            modules = []
+            for idx in range(10):
+                mod = types.ModuleType(f"cat.site{idx}")
+                mod.__file__ = f"<in-memory>/cat/site{idx}.py"
+
+                def _val(username, _i=idx):
+                    resp = orchestrator.make_request(f"http://example.test/{username}/{_i}")
+                    assert resp.status_code == 200
+                    return Result.available(username=username)
+
+                setattr(mod, f"validate_site{idx}", _val)
+                modules.append(mod)
+
+            results = orchestrator.run_user_module(modules, "alice", ScanConfig())
+            assert len(results) == 10
+            assert all(c.closed for c in created), "Every client must be closed after scan finishes"
+    finally:
+        helpers.set_proxy_manager(proxies=None)
+
+    assert len(created) >= 30
+    assert all(c.closed for c in created)
+    assert not hasattr(orchestrator, "_clients")
+
+
+def test_client_pool_bounds_size_and_reuses_clients_within_scan(monkeypatch):
+    import httpx
+
+    created: list[object] = []
+
+    class TrackingClient:
+        def __init__(self, *, http2=False, proxy=None, verify=True):
+            self.key = (http2, proxy, verify)
+            self.closed = False
+            self.requests = 0
+            created.append(self)
+
+        def request(self, method, url, **kwargs):
+            assert not self.closed
+            self.requests += 1
+            return SimpleNamespace(status_code=200)
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(httpx, "Client", TrackingClient)
+
+    with orchestrator.scan_client_pool(max_size=3) as pool:
+        # Repeated requests to the same proxy reuse one client
+        for _ in range(4):
+            orchestrator.make_request("http://example.test/a", proxy="http://127.0.0.1:8001")
+        assert pool.size == 1
+        assert len(created) == 1
+        assert created[0].requests == 4
+
+        # Rotating across more proxies than max_size evicts and closes old idle clients
+        for port in range(8002, 8010):
+            orchestrator.make_request("http://example.test/b", proxy=f"http://127.0.0.1:{port}")
+            assert pool.size <= 3
+            open_clients = [c for c in created if not c.closed]
+            assert len(open_clients) <= 3
+
+    assert pool.is_closed
+    assert pool.size == 0
+    assert all(c.closed for c in created)
+
+
+def test_standalone_make_request_closes_ephemeral_client(monkeypatch):
+    import httpx
+
+    created: list[object] = []
+
+    class TrackingClient:
+        def __init__(self, *, http2=False, proxy=None, verify=True):
+            self.closed = False
+            created.append(self)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            self.close()
+
+        def request(self, method, url, **kwargs):
+            return SimpleNamespace(status_code=200)
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(httpx, "Client", TrackingClient)
+
+    resp = orchestrator.make_request("http://example.test/standalone", proxy="http://127.0.0.1:8888")
+    assert resp.status_code == 200
+    assert len(created) == 1
+    assert created[0].closed is True
+
+
+def test_client_pool_defers_close_for_in_flight_lease_and_closes_on_exception(monkeypatch):
+    import httpx
+    import pytest
+
+    created: list[object] = []
+
+    class TrackingClient:
+        def __init__(self, *, http2=False, proxy=None, verify=True):
+            self.closed = False
+            created.append(self)
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(httpx, "Client", TrackingClient)
+
+    # 1. Closing pool while a lease is in-flight defers closing until release
+    pool = orchestrator.ClientPool(max_size=2)
+    with pool.acquire(False, "http://127.0.0.1:8001", True) as active_client:
+        pool.close()
+        assert active_client.closed is False
+        # Subsequent acquire on a closed pool uses a closed-on-exit ephemeral client
+        with pool.acquire(False, "http://127.0.0.1:8002", True) as straggler:
+            assert straggler is not active_client
+            assert straggler.closed is False
+        assert straggler.closed is True
+    assert active_client.closed is True
+
+    # 2. Exceptions inside scan_client_pool still close every client
+    before = len(created)
+    with pytest.raises(RuntimeError, match="boom"):
+        with orchestrator.scan_client_pool(max_size=2) as err_pool:
+            with err_pool.acquire(False, "http://127.0.0.1:8003", True):
+                pass
+            raise RuntimeError("boom")
+    assert all(c.closed for c in created[before:])
+
+
+def test_real_http_clients_close_after_scan_over_local_socket():
+    import http.server
+    import threading
+    import httpx
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, format, *args):
+            return
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    real_clients: list[httpx.Client] = []
+    orig_client = httpx.Client
+
+    class SpyHttpxClient(orig_client):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            real_clients.append(self)
+
+    mod = types.ModuleType("local.probe")
+    mod.__file__ = "<in-memory>/local/probe.py"
+    setattr(
+        mod,
+        "validate_probe",
+        lambda u: orchestrator.status_validate(
+            f"http://127.0.0.1:{port}/{u}", available=200, taken=404
+        ),
+    )
+
+    try:
+        httpx.Client = SpyHttpxClient  # type: ignore[misc]
+        results = orchestrator.run_user_module([mod, mod], "alice", ScanConfig())
+        assert len(results) == 2
+        assert all(r.to_number() == 1 for r in results)
+        # Reused a single real client within the scan and closed it on exit
+        assert len(real_clients) == 1
+        assert real_clients[0].is_closed is True
+    finally:
+        httpx.Client = orig_client  # type: ignore[misc]
+        server.shutdown()
+        server.server_close()
+
+
+def test_async_cancellation_and_engine_category_close_all_clients(monkeypatch, tmp_path):
+    import asyncio
+    import threading
+    import httpx
+    import pytest
+    from user_scanner.core import engine
+
+    created: list[object] = []
+
+    class TrackingClient:
+        def __init__(self, *, http2=False, proxy=None, verify=True):
+            self.closed = False
+            created.append(self)
+
+        def request(self, method, url, **kwargs):
+            assert not self.closed
+            return SimpleNamespace(status_code=200)
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(httpx, "Client", TrackingClient)
+
+    # 1. Library-mode engine.check_category shares one bounded pool and closes it on return
+    mod_a = types.ModuleType("cat.site_a")
+    mod_a.__file__ = str(tmp_path / "user_scan" / "dev" / "site_a.py")
+    setattr(
+        mod_a,
+        "validate_site_a",
+        lambda u: orchestrator.status_validate(
+            f"http://example.test/{u}", available=200, taken=404, proxy="http://127.0.0.1:8123"
+        ),
+    )
+    monkeypatch.setattr(engine, "load_categories", lambda **kw: {"dev": tmp_path})
+    monkeypatch.setattr(engine, "load_modules", lambda p: [mod_a, mod_a])
+
+    res = asyncio.run(engine.check_category("dev", "alice", is_email=False))
+    assert len(res) == 2
+    assert len(created) == 1
+    assert created[0].closed is True
+
+    # 2. Cancelling _run_batch mid-flight defers close until active worker finishes, then closes
+    started = threading.Event()
+    release = threading.Event()
+
+    mod_slow = types.ModuleType("cat.slow")
+    mod_slow.__file__ = "<in-memory>/cat/slow.py"
+
+    def slow_validate(u):
+        with orchestrator._acquire_client(False, "http://127.0.0.1:8124", True):
+            started.set()
+            assert release.wait(5)
+        return Result.available(username=u)
+
+    setattr(mod_slow, "validate_slow", slow_validate)
+
+    async def cancel_mid_scan():
+        task = asyncio.create_task(
+            orchestrator._run_batch([mod_slow], "alice", ScanConfig())
+        )
+        assert await asyncio.to_thread(started.wait, 5)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        # Active worker still holds lease -> client not closed prematurely
+        assert created[-1].closed is False
+        release.set()
+        await asyncio.to_thread(lambda: None)
+
+    asyncio.run(cancel_mid_scan())
+    # Wait briefly for worker thread finally block to run close()
+    for _ in range(50):
+        if created[-1].closed:
+            break
+        threading.Event().wait(0.02)
+    assert created[-1].closed is True
