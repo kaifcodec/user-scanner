@@ -464,3 +464,54 @@ async def test_call_tool_and_list_modules_reject_non_strict_types():
         await call_tool("list_available_modules", {"is_email": "true"})
     with pytest.raises(ValueError, match="expected boolean"):
         await call_tool("list_available_modules", {"no_nsfw": 1})
+
+
+@pytest.mark.anyio
+async def test_repeated_mcp_scans_rotating_proxies_close_clients_and_keep_executor(monkeypatch):
+    import types
+    import httpx
+    from types import SimpleNamespace
+    from user_scanner.core import orchestrator
+    from user_scanner.mcp import handlers
+
+    created_clients: list[object] = []
+
+    class TrackingClient:
+        def __init__(self, *, http2=False, proxy=None, verify=True):
+            self.proxy = proxy
+            self.closed = False
+            created_clients.append(self)
+
+        def request(self, method, url, **kwargs):
+            assert not self.closed
+            return SimpleNamespace(status_code=200)
+
+        def close(self):
+            self.closed = True
+
+    mod = types.ModuleType("dev.github")
+    mod.__file__ = "<in-memory>/dev/github.py"
+    setattr(
+        mod,
+        "validate_github",
+        lambda u: orchestrator.status_validate(
+            f"http://example.test/{u}", available=200, taken=404
+        ),
+    )
+
+    monkeypatch.setattr(httpx, "Client", TrackingClient)
+    monkeypatch.setattr(handlers, "find_module", lambda name, **kw: [mod])
+    monkeypatch.setattr(orchestrator, "find_category", lambda m: "Dev")
+    monkeypatch.setattr(orchestrator, "get_site_name", lambda m: "Github")
+
+    exec_before = orchestrator._shared_executor
+    for i in range(4):
+        proxy_url = f"http://127.0.0.1:{18080 + i}"
+        await execute_scan(
+            {"username": "testuser", "module": "github", "proxies": [proxy_url]},
+            is_email=False,
+        )
+        assert all(c.closed for c in created_clients)
+
+    assert len(created_clients) == 4
+    assert orchestrator._shared_executor is exec_before
