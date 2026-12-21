@@ -1,9 +1,12 @@
 import asyncio
+from collections import OrderedDict
+import contextlib
+import contextvars
 import inspect
 import concurrent.futures
 from pathlib import Path
 from types import ModuleType
-from typing import Callable, List, Dict, Optional, Set, Union
+from typing import Callable, Dict, Iterator, List, Optional, Set, Union
 import threading
 
 import httpx
@@ -34,7 +37,11 @@ def set_concurrency(val: int):
     val = limits.check_concurrency(val)
     global MAX_CONCURRENT_REQUESTS, _shared_executor
     MAX_CONCURRENT_REQUESTS = val
-    _shared_executor = concurrent.futures.ThreadPoolExecutor(max_workers=max(val * 2, 250))
+    desired_workers = max(val * 2, 250)
+    if _shared_executor._max_workers != desired_workers:
+        old_executor = _shared_executor
+        _shared_executor = concurrent.futures.ThreadPoolExecutor(max_workers=desired_workers)
+        old_executor.shutdown(wait=False)
 
 async def _async_worker(
     module: ModuleType,
@@ -70,8 +77,9 @@ async def _async_worker(
                 result = await asyncio.wait_for(func(username), timeout=module_timeout)
             else:
                 loop = asyncio.get_running_loop()
+                ctx = contextvars.copy_context()
                 result = await asyncio.wait_for(
-                    loop.run_in_executor(_shared_executor, func, username),
+                    loop.run_in_executor(_shared_executor, ctx.run, func, username),
                     timeout=module_timeout
                 )
         except asyncio.TimeoutError:
@@ -107,59 +115,67 @@ async def _run_batch(
         display_cat = cat.capitalize()
         category_map.setdefault(display_cat, []).append(module)
 
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        MofNCompleteColumn(),
-        TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-        transient=True,
-    ) as progress:
-        task_id = progress.add_task(scanning_description(username), total=len(modules))
+    with _ensure_client_pool():
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            MofNCompleteColumn(),
+            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+            transient=True,
+        ) as progress:
+            task_id = progress.add_task(scanning_description(username), total=len(modules))
 
-        def on_start_cb(site: str):
-            progress.update(task_id, description=scanning_description(username, site))
+            def on_start_cb(site: str):
+                progress.update(task_id, description=scanning_description(username, site))
 
-        # 1. Pre-spawn all tasks for all categories (global concurrency)
-        spawned_category_tasks = []
-        for cat_name, cat_modules in category_map.items():
-            tasks = []
-            for module in cat_modules:
-                t = asyncio.create_task(
-                    _async_worker(
-                        module,
-                        username,
-                        sem,
-                        configs,
-                        cat_override=cat_name,
-                        on_start=on_start_cb,
-                    )
-                )
-                t.add_done_callback(lambda t: progress.advance(task_id))
-                tasks.append(t)
-            spawned_category_tasks.append((cat_name, tasks))
+            # 1. Pre-spawn all tasks for all categories (global concurrency)
+            spawned_category_tasks = []
+            all_tasks: list[asyncio.Task[Result]] = []
+            try:
+                for cat_name, cat_modules in category_map.items():
+                    tasks = []
+                    for module in cat_modules:
+                        t = asyncio.create_task(
+                            _async_worker(
+                                module,
+                                username,
+                                sem,
+                                configs,
+                                cat_override=cat_name,
+                                on_start=on_start_cb,
+                            )
+                        )
+                        t.add_done_callback(lambda t: progress.advance(task_id))
+                        tasks.append(t)
+                        all_tasks.append(t)
+                    spawned_category_tasks.append((cat_name, tasks))
 
-        # 2. Await tasks category by category to stream grouped output
-        for cat_name, tasks in spawned_category_tasks:
-            if not tasks:
-                continue
+                # 2. Await tasks category by category to stream grouped output
+                for cat_name, tasks in spawned_category_tasks:
+                    if not tasks:
+                        continue
 
-            if configs.show_all:
-                if cat_name not in printed_cats:
-                    print(f"\n{Fore.MAGENTA}== {cat_name.upper()} SITES =={Style.RESET_ALL}")
-                    printed_cats.add(cat_name)
+                    if configs.show_all:
+                        if cat_name not in printed_cats:
+                            print(f"\n{Fore.MAGENTA}== {cat_name.upper()} SITES =={Style.RESET_ALL}")
+                            printed_cats.add(cat_name)
 
-            for coro in asyncio.as_completed(tasks):
-                result = await coro
+                    for coro in asyncio.as_completed(tasks):
+                        result = await coro
 
-                if configs.show_all or result.is_visible(configs):
-                    cat = result.category or cat_name
-                    if cat not in printed_cats:
-                        print(f"\n{Fore.MAGENTA}== {cat.upper()} SITES =={Style.RESET_ALL}")
-                        printed_cats.add(cat)
+                        if configs.show_all or result.is_visible(configs):
+                            cat = result.category or cat_name
+                            if cat not in printed_cats:
+                                print(f"\n{Fore.MAGENTA}== {cat.upper()} SITES =={Style.RESET_ALL}")
+                                printed_cats.add(cat)
 
-                result.show(configs)
-                results.append(result)
+                        result.show(configs)
+                        results.append(result)
+            finally:
+                for t in all_tasks:
+                    if not t.done():
+                        t.cancel()
 
     return results
 
@@ -168,7 +184,8 @@ def run_user_module(
     module: Union[ModuleType, List[ModuleType]], username: str, configs: ScanConfig
 ) -> List[Result]:
     modules = [module] if isinstance(module, ModuleType) else list(module)
-    return asyncio.run(_run_batch(modules, username, configs, printed_cats=set()))
+    with _ensure_client_pool():
+        return asyncio.run(_run_batch(modules, username, configs, printed_cats=set()))
 
 
 def run_user_category(
@@ -182,15 +199,16 @@ def run_user_category(
         print(f"\n{Fore.MAGENTA}== {category_name.upper()} SITES =={Style.RESET_ALL}")
         printed_cats.add(category_name)
 
-    return asyncio.run(
-        _run_batch(
-            modules,
-            username,
-            configs,
-            printed_cats=printed_cats,
-            cat_override=category_name,
+    with _ensure_client_pool():
+        return asyncio.run(
+            _run_batch(
+                modules,
+                username,
+                configs,
+                printed_cats=printed_cats,
+                cat_override=category_name,
+            )
         )
-    )
 
 
 async def _run_user_full_async(username: str, configs: ScanConfig) -> List[Result]:
@@ -199,7 +217,7 @@ async def _run_user_full_async(username: str, configs: ScanConfig) -> List[Resul
     printed_cats = set()
 
     sem = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
-    
+
     # 1. Pre-spawn all tasks for all categories (global concurrency)
     category_modules = []
     total_tasks = 0
@@ -210,72 +228,226 @@ async def _run_user_full_async(username: str, configs: ScanConfig) -> List[Resul
         total_tasks += len(modules)
 
     # 2. Await tasks category by category to stream grouped output
-    with Progress(
-        SpinnerColumn(),
-        TextColumn("[progress.description]{task.description}"),
-        BarColumn(),
-        MofNCompleteColumn(),
-        TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
-        transient=True,
-    ) as progress:
-        task_id = progress.add_task(scanning_description(username), total=total_tasks)
+    with _ensure_client_pool():
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            MofNCompleteColumn(),
+            TextColumn("[progress.percentage]{task.percentage:>3.0f}%"),
+            transient=True,
+        ) as progress:
+            task_id = progress.add_task(scanning_description(username), total=total_tasks)
 
-        def on_start_cb(site: str):
-            progress.update(task_id, description=scanning_description(username, site))
-            
-        spawned_category_tasks = []
-        for display_name, modules in category_modules:
-            tasks = []
-            for module in modules:
-                t = asyncio.create_task(
-                    _async_worker(module, username, sem, configs, cat_override=display_name, on_start=on_start_cb)
-                )
-                t.add_done_callback(lambda t: progress.advance(task_id))
-                tasks.append(t)
-            spawned_category_tasks.append((display_name, tasks))
-        
-        for display_name, tasks in spawned_category_tasks:
-            if not tasks:
-                continue
-                
-            if configs.show_all:
-                if display_name not in printed_cats:
-                    print(f"\n{Fore.MAGENTA}== {display_name.upper()} SITES =={Style.RESET_ALL}")
-                    printed_cats.add(display_name)
-                
-            for coro in asyncio.as_completed(tasks):
-                result = await coro
-                
-                if configs.show_all or result.is_visible(configs):
-                    cat = result.category or display_name
-                    if cat not in printed_cats:
-                        print(f"\n{Fore.MAGENTA}== {cat.upper()} SITES =={Style.RESET_ALL}")
-                        printed_cats.add(cat)
-                        
-                result.show(configs)
-                all_results.append(result)
+            def on_start_cb(site: str):
+                progress.update(task_id, description=scanning_description(username, site))
+
+            spawned_category_tasks = []
+            all_tasks: list[asyncio.Task[Result]] = []
+            try:
+                for display_name, modules in category_modules:
+                    tasks = []
+                    for module in modules:
+                        t = asyncio.create_task(
+                            _async_worker(module, username, sem, configs, cat_override=display_name, on_start=on_start_cb)
+                        )
+                        t.add_done_callback(lambda t: progress.advance(task_id))
+                        tasks.append(t)
+                        all_tasks.append(t)
+                    spawned_category_tasks.append((display_name, tasks))
+
+                for display_name, tasks in spawned_category_tasks:
+                    if not tasks:
+                        continue
+
+                    if configs.show_all:
+                        if display_name not in printed_cats:
+                            print(f"\n{Fore.MAGENTA}== {display_name.upper()} SITES =={Style.RESET_ALL}")
+                            printed_cats.add(display_name)
+
+                    for coro in asyncio.as_completed(tasks):
+                        result = await coro
+
+                        if configs.show_all or result.is_visible(configs):
+                            cat = result.category or display_name
+                            if cat not in printed_cats:
+                                print(f"\n{Fore.MAGENTA}== {cat.upper()} SITES =={Style.RESET_ALL}")
+                                printed_cats.add(cat)
+
+                        result.show(configs)
+                        all_results.append(result)
+            finally:
+                for t in all_tasks:
+                    if not t.done():
+                        t.cancel()
 
     return all_results
 
 
 def run_user_full(username: str, configs: ScanConfig) -> List[Result]:
-    return asyncio.run(_run_user_full_async(username, configs))
+    with _ensure_client_pool():
+        return asyncio.run(_run_user_full_async(username, configs))
 
 
+DEFAULT_CLIENT_POOL_SIZE = 64
 
 
+class _ClientEntry:
+    __slots__ = ("client", "in_use", "close_when_idle")
+
+    def __init__(self, client: httpx.Client) -> None:
+        self.client = client
+        self.in_use = 0
+        self.close_when_idle = False
 
 
-_clients: Dict[tuple, httpx.Client] = {}
-_clients_lock = threading.Lock()
+class ClientPool:
+    """Scan-owned, bounded LRU pool of ``httpx.Client`` instances.
 
-def get_client(use_http2: bool, proxy_val: Optional[str], verify: bool = True) -> httpx.Client:
-    key = (use_http2, proxy_val, verify)
-    if key not in _clients:
-        with _clients_lock:
-            if key not in _clients:
-                _clients[key] = httpx.Client(http2=use_http2, proxy=proxy_val, verify=verify)
-    return _clients[key]
+    Reuses connections within a single scan while keeping open sockets, proxy
+    credentials, and DNS/TLS state strictly bounded and closing every client
+    when the scan exits (including on exception, timeout, or cancellation).
+    """
+
+    def __init__(self, max_size: int = DEFAULT_CLIENT_POOL_SIZE) -> None:
+        if isinstance(max_size, bool) or not isinstance(max_size, int) or max_size < 1:
+            raise ValueError(f"ClientPool max_size must be a positive int, got {max_size!r}")
+        self._max_size = max_size
+        self._lock = threading.Lock()
+        self._entries: OrderedDict[tuple[bool, Optional[str], bool], _ClientEntry] = OrderedDict()
+        self._closed = False
+
+    @property
+    def max_size(self) -> int:
+        return self._max_size
+
+    @property
+    def size(self) -> int:
+        with self._lock:
+            return len(self._entries)
+
+    @property
+    def is_closed(self) -> bool:
+        with self._lock:
+            return self._closed
+
+    @contextlib.contextmanager
+    def acquire(
+        self, use_http2: bool, proxy_val: Optional[str], verify: bool = True
+    ) -> Iterator[httpx.Client]:
+        key = (use_http2, proxy_val, verify)
+        entry: Optional[_ClientEntry] = None
+        evicted: list[httpx.Client] = []
+
+        with self._lock:
+            if not self._closed:
+                existing = self._entries.get(key)
+                if existing is not None:
+                    self._entries.move_to_end(key)
+                    existing.in_use += 1
+                    entry = existing
+                else:
+                    if len(self._entries) >= self._max_size:
+                        for old_key, old_entry in list(self._entries.items()):
+                            if old_entry.in_use == 0:
+                                del self._entries[old_key]
+                                evicted.append(old_entry.client)
+                                if len(self._entries) < self._max_size:
+                                    break
+                    if len(self._entries) < self._max_size:
+                        new_client = httpx.Client(
+                            http2=use_http2, proxy=proxy_val, verify=verify
+                        )
+                        entry = _ClientEntry(new_client)
+                        entry.in_use = 1
+                        self._entries[key] = entry
+
+        for old_client in evicted:
+            old_client.close()
+
+        if entry is None:
+            # Pool is closed (e.g. straggler worker after timeout) or completely
+            # saturated with active leases: use a one-shot client so the caller
+            # neither leaks nor blocks.
+            ephemeral = httpx.Client(http2=use_http2, proxy=proxy_val, verify=verify)
+            try:
+                yield ephemeral
+            finally:
+                ephemeral.close()
+            return
+
+        try:
+            yield entry.client
+        finally:
+            should_close = False
+            with self._lock:
+                entry.in_use -= 1
+                if entry.in_use == 0 and entry.close_when_idle:
+                    should_close = True
+            if should_close:
+                entry.client.close()
+
+    def close(self) -> None:
+        """Close all idle clients now and mark active leases to close on release."""
+        to_close: list[httpx.Client] = []
+        with self._lock:
+            self._closed = True
+            for entry in self._entries.values():
+                if entry.in_use == 0:
+                    to_close.append(entry.client)
+                else:
+                    entry.close_when_idle = True
+            self._entries.clear()
+        for client in to_close:
+            client.close()
+
+    def __enter__(self) -> "ClientPool":
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        self.close()
+
+
+_current_client_pool: contextvars.ContextVar[Optional[ClientPool]] = contextvars.ContextVar(
+    "user_scanner_client_pool", default=None
+)
+
+
+@contextlib.contextmanager
+def scan_client_pool(max_size: int = DEFAULT_CLIENT_POOL_SIZE) -> Iterator[ClientPool]:
+    """Bind a scan-owned ``ClientPool`` for the duration of a scan and close it on exit."""
+    pool = ClientPool(max_size=max_size)
+    token = _current_client_pool.set(pool)
+    try:
+        yield pool
+    finally:
+        _current_client_pool.reset(token)
+        pool.close()
+
+
+@contextlib.contextmanager
+def _ensure_client_pool(max_size: int = DEFAULT_CLIENT_POOL_SIZE) -> Iterator[ClientPool]:
+    """Reuse an enclosing scan's client pool, or create and own one for this call."""
+    existing = _current_client_pool.get()
+    if existing is not None and not existing.is_closed:
+        yield existing
+        return
+    with scan_client_pool(max_size=max_size) as pool:
+        yield pool
+
+
+@contextlib.contextmanager
+def _acquire_client(
+    use_http2: bool, proxy_val: Optional[str], verify: bool = True
+) -> Iterator[httpx.Client]:
+    """Borrow a client from the active scan pool, or use a one-shot client."""
+    pool = _current_client_pool.get()
+    if pool is not None:
+        with pool.acquire(use_http2, proxy_val, verify) as client:
+            yield client
+        return
+    with httpx.Client(http2=use_http2, proxy=proxy_val, verify=verify) as client:
+        yield client
 
 
 def make_request(url: str, **kwargs) -> httpx.Response:
@@ -306,15 +478,14 @@ def make_request(url: str, **kwargs) -> httpx.Response:
     use_http2 = kwargs.pop("http2", False)
     verify = kwargs.pop("verify", True)
 
-    client = get_client(use_http2, proxy_val, verify)
-
-    max_retries = 0
-    for attempt in range(max_retries + 1):
-        try:
-            return client.request(method.upper(), url, **kwargs)
-        except (httpx.ConnectTimeout, httpx.ReadTimeout) as e:
-            if attempt == max_retries:
-                raise e
+    with _acquire_client(use_http2, proxy_val, verify) as client:
+        max_retries = 0
+        for attempt in range(max_retries + 1):
+            try:
+                return client.request(method.upper(), url, **kwargs)
+            except (httpx.ConnectTimeout, httpx.ReadTimeout) as e:
+                if attempt == max_retries:
+                    raise e
     raise RuntimeError("Request failed after retries")
 
 
