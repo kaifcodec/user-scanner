@@ -32,6 +32,10 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 
 ## 💖 Sponsored by
 
+### OSINT Partners
+
+---
+
 <p align="center">
   <a href="https://webvetted.com/user-scanner?ref=github&utm_source=github" target="_blank">
     <img width="800" height="250" alt="WebVetted Sponsor Banner" src="https://github.com/user-attachments/assets/a18398f5-193e-4659-87d6-ccdbf6d4d4c2" />
@@ -53,6 +57,22 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
   <br>
   <a href="https://noimosiny.com/?utm_campaign=userscanner&utm_source=github" target="_blank"><strong>Get Started →</strong></a>
 </p>
+
+---
+
+<p align="center">
+  <a href="https://leakcheck.io/?from=gh_userscanner" target="_blank">
+    <img width="750" height="234" alt="LeakCheck Sponsor Banner" src="https://github.com/user-attachments/assets/c9514a08-9a6d-48cd-a112-0a7e89188f66" />
+  </a>
+  <br>
+  <em><strong>See what actually leaked.</strong> LeakCheck searches 10B+ leaked records from 1,400+ breaches by email, username, phone or domain, and shows the exposure behind every breach, in the browser or through the API.</em>
+  <br>
+  <a href="https://leakcheck.io/?from=gh_userscanner" target="_blank"><strong>Check an email →</strong></a>
+</p>
+
+---
+
+### Proxy Partners
 
 ---
 
