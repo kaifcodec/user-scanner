@@ -106,6 +106,56 @@ def test_the_scanned_email_in_the_bio_is_likely():
     assert rating is Confidence.LIKELY
 
 
+def test_a_domain_inside_another_host_is_not_corroboration():
+    anchors = anchors_from(CONFIRMED)
+
+    for bio in (
+        "https://notjohndoe.com/",
+        "https://my-johndoe.com/",
+        "https://johndoe.com.attacker.test/",
+        "https://johndoe.community/",
+    ):
+        assert score(hit("Bluesky", bio=bio), anchors) is Confidence.CANDIDATE, bio
+
+
+def test_an_email_inside_another_address_is_not_corroboration():
+    anchors = anchors_from(CONFIRMED)
+
+    for bio in (
+        "xjohndoe@gmail.com",
+        "not.johndoe@gmail.com",
+        "johndoe@gmail.com.attacker.test",
+        "johndoe@gmail.community",
+    ):
+        assert score(hit("Hackernews", bio=bio), anchors) is Confidence.CANDIDATE, bio
+
+
+def test_a_url_inside_another_url_is_not_corroboration():
+    anchors = anchors_from(CONFIRMED)
+
+    for bio in (
+        "https://github.com/johndoe2",
+        "https://github.com/johndoe-dev",
+        "https://notgithub.com/johndoe",
+    ):
+        assert score(hit("Instagram", bio=bio), anchors) is Confidence.CANDIDATE, bio
+
+
+def test_an_anchor_is_found_next_to_other_text():
+    anchors = anchors_from(CONFIRMED)
+
+    for bio in (
+        "My site is johndoe.com.",
+        "https://blog.johndoe.com/about",
+        "(johndoe.com:8080)",
+        "mailto:JohnDoe@gmail.com, or DM",
+        "邮箱johndoe@gmail.com谢谢",
+        "https://github.com/johndoe/dotfiles",
+        "https://www.github.com/johndoe?tab=repositories",
+    ):
+        assert score(hit("Bluesky", bio=bio), anchors) is Confidence.LIKELY, bio
+
+
 def test_a_different_persons_name_conflicts():
     rating = score(hit("Chess.com", name="Other Person"), anchors_from(CONFIRMED))
 

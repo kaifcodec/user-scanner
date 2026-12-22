@@ -249,12 +249,26 @@ def _echoes_anchor(result: Result, anchors: Anchors) -> bool:
     haystack = " ".join(_texts(result)).lower()
     if not haystack:
         return False
-    if any(email in haystack for email in anchors.emails):
+    if any(_mentions(email, haystack, before=r"a-z0-9_.%+-") for email in anchors.emails):
         return True
     stripped = _strip_schemes(haystack)
-    if any(url and url in stripped for url in anchors.urls):
+    if any(url and _mentions(url, stripped, before=r"a-z0-9_.-") for url in anchors.urls):
         return True
-    return any(domain in stripped for domain in anchors.domains)
+    # A dot may precede a domain: a subdomain belongs to the same owner.
+    return any(_mentions(domain, stripped, before=r"a-z0-9_-") for domain in anchors.domains)
+
+
+def _mentions(anchor: str, text: str, before: str) -> bool:
+    """True when ``anchor`` stands in ``text`` as a whole address, URL or host.
+
+    ``before`` lists the characters that would make the anchor the tail of a
+    longer value. After it, a deeper path or closing punctuation is fine, but
+    anything that extends the last label (``alice2``, ``example.com.evil.test``)
+    names something else. Only ASCII counts, so an anchor written against CJK
+    text without a space is still found.
+    """
+    pattern = rf"(?<![{before}]){re.escape(anchor)}(?![a-z0-9_%+~@-]|\.[a-z0-9_-])"
+    return re.search(pattern, text) is not None
 
 
 def _account_of(result: Result) -> Optional[Tuple[str, str]]:
