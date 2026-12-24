@@ -33,7 +33,10 @@ async def _check(email: str) -> Result:
         if r.status_code == 200:
             return Result.taken(url=show_url)
 
-        return Result.available(url=show_url)
+        if r.status_code == 302:
+            return Result.available(url=show_url)
+
+        return Result.error(f"Unexpected response status: {r.status_code}", url=show_url)
 
     except httpx.ConnectTimeout:
         return Result.error("Connection timed out")
