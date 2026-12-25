@@ -515,3 +515,42 @@ async def test_repeated_mcp_scans_rotating_proxies_close_clients_and_keep_execut
 
     assert len(created_clients) == 4
     assert orchestrator._shared_executor is exec_before
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("is_email", [False, True])
+async def test_execute_scan_does_not_log_target(monkeypatch, caplog, capsys, is_email):
+    import logging
+    import types
+
+    import httpx
+    from user_scanner.mcp import handlers, server
+
+    target = "jane.doe@example.com" if is_email else "jane_doe"
+
+    def lookup(value):
+        transport = httpx.MockTransport(lambda request: httpx.Response(200))
+        with httpx.Client(transport=transport) as client:
+            client.get("https://example.test/users", params={"q": value})
+        return Result.taken()
+
+    async def lookup_async(value):
+        return lookup(value)
+
+    mod = types.ModuleType("dev.github")
+    mod.__file__ = "<in-memory>/dev/github.py"
+    setattr(mod, "validate_github", lookup_async if is_email else lookup)
+    monkeypatch.setattr(handlers, "find_module", lambda name, **kw: [mod])
+
+    # Same setup as `user-scanner-mcp -v`
+    caplog.set_level(logging.INFO)
+    caplog.set_level(logging.INFO, logger=server.logger.name)
+    key = "email" if is_email else "username"
+    content = await execute_scan({key: target, "module": "github"}, is_email=is_email)
+
+    assert target in content[0].text
+    assert f"Executing {key} scan" in caplog.text
+    captured = capsys.readouterr()
+    for output in (caplog.text, captured.out, captured.err):
+        # the local part is enough: "@" is percent-encoded in URLs
+        assert target.split("@")[0] not in output
