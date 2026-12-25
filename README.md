@@ -138,6 +138,7 @@ With **2720+ total scan vectors**—including **210+ email-integrated sites** an
 - 🔀 **Cross-Scan & Pivot Engine:** Mines handles, profile links, and exposed email addresses from initial scans, automatically pivoting across secondary target vectors.
 - 🤖 **Model Context Protocol (MCP) Server:** Native AI agent integration for Claude Desktop, Cursor, Antigravity, and LLMs to run autonomous OSINT scans and recursive pivots.
 - 🛡️ **Hudson Rock Infostealer Breach Intel:** Query infostealer malware breach logs using the `--hudson` flag for high-priority target correlation.
+- 🔍 **LeakCheck Data Breach Lookup:** Query public data breach records for emails or usernames using the `--leakcheck` flag.
 - ⚡ **High-Throughput Parallel Engine:** Powered by `httpx` and `curl_cffi` for maximum concurrency with automated TLS fingerprint impersonation.
 - 🔀 **Permutation & Alias Generator:** Wildcard-based username variation generation to catch typosquatting or alternative aliases.
 - 📂 **Multi-Format Reports:** Automated exports to **PDF** (with profile photos), **JSON**, and **CSV** for pipeline integration.
@@ -214,13 +215,15 @@ user-scanner -u johndoe --cross-scan --cross-depth 2        # Follow links two h
 
 > 💡 *For confidence scoring, link classification rules, and cost models, see **[docs/CROSS_SCAN.md](docs/CROSS_SCAN.md)**.*
 
-### 3. Hudson Rock Malware Breach Intelligence
+### 3. Hudson Rock & LeakCheck Breach Lookups
 
-Check if a target username or email address has been exposed in **infostealer malware infection logs**:
+Check if a target username or email address appears in **infostealer malware infection logs** (`--hudson`) or **public data breach records** (`--leakcheck`):
 
 ```bash
-user-scanner -u johndoe --hudson             # Username malware log check
-user-scanner -e johndoe@gmail.com --hudson   # Email malware log check
+user-scanner -u johndoe --hudson                # Username malware log check
+user-scanner -e johndoe@gmail.com --hudson      # Email malware log check
+user-scanner -u johndoe --leakcheck             # Username breach lookup
+user-scanner -e johndoe@gmail.com --leakcheck   # Email breach lookup
 ```
 
 > 🖼️ *To view output terminal screenshots and visual previews, see **[docs/EXAMPLES.md](docs/EXAMPLES.md)**.*

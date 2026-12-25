@@ -491,6 +491,7 @@ def test_load_config_creates_default(tmp_path):
     assert config_file.exists()
     assert data["auto_update_status"] is True
     assert data["auto_hudson_prompt"] is True
+    assert data["auto_leakcheck_prompt"] is True
 
 def test_load_config_reads_existing(tmp_path):
     config_file = tmp_path / "existing.json"
@@ -540,6 +541,16 @@ def test_hudson_config_value():
     status = data.get("auto_hudson_prompt")
 
     assert status is True, f"FAIL: Actual config at {actual_path} has auto_hudson_prompt set to {status} (Expected: True)"
+
+
+def test_leakcheck_config_value():
+    from user_scanner.core.helpers import _get_config_path, load_config
+
+    actual_path = _get_config_path()
+    data = load_config(path=actual_path)
+    status = data.get("auto_leakcheck_prompt")
+
+    assert status is True, f"FAIL: Actual config at {actual_path} has auto_leakcheck_prompt set to {status} (Expected: True)"
 
 def test_global_timeout():
     from user_scanner.core.helpers import set_global_timeout, get_global_timeout

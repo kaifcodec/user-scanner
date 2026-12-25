@@ -9,6 +9,7 @@
 | `--allow-loud`              | Enable scanning sites that may send emails/notifications    |
 | `--no-nsfw`                 | Disable NSFW site scanning                                  |
 | `--hudson, --hudson-scan`   | Check for infostealer intelligence using Hudson Rock's API  |
+| `--leakcheck, --leakcheck-scan` | Check for data breach intelligence using LeakCheck's public API |
 | `--cross-scan`              | After the scan, follow the usernames, links and email addresses its results expose and scan those too (see [CROSS_SCAN.md](CROSS_SCAN.md)) |
 | `--cross-links {all,verified,none}` | Which links a cross-scan may pivot from (default: `all`) |
 | `--cross-emails {all,verified,none}` | Which addresses a cross-scan may scan as emails: `all` includes ones scraped from bio text, `verified` only ones a site published in its own email field, `none` scans none. Loud email modules are skipped unless `--allow-loud` (default: `verified`) |
