@@ -21,7 +21,7 @@
       in {
         default = pkgs.python312Packages.buildPythonApplication {
           pname = "user-scanner";
-          version = "1.5.2.7";
+          version = "1.5.2.8";
 
           src = self;
 
