@@ -1,51 +1,71 @@
 import httpx
-import random
-import string
+
+from user_scanner.core.helpers import get_random_user_agent
 from user_scanner.core.result import Result
+
+# IfExistsResult values, as answered to the Microsoft sign-in page.
+WORK_ACCOUNT = 0
+NO_ACCOUNT = 1
+PERSONAL_ACCOUNT = 5
+BOTH_ACCOUNTS = 6
 
 
 async def _check(email: str) -> Result:
-    base_url = "https://outlook.office365.com/autodiscover/autodiscover.json/v1.0"
+    url = "https://login.microsoftonline.com/common/GetCredentialType"
     show_url = "https://office365.com"
 
     headers = {
-        "User-Agent": "Microsoft Office/16.0 (Windows NT 10.0; Microsoft Outlook 16.0.12026; Pro)",
+        "User-Agent": get_random_user_agent(),
         "Accept": "application/json",
     }
-
-    def get_random_string(length: int) -> str:
-        return "".join(random.choice(string.digits) for _ in range(length))
+    payload = {"username": email, "isOtherIdpSupported": True}
 
     try:
         async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as client:
-
-            r = await client.get(
-                f"{base_url}/{email}?Protocol=Autodiscoverv1",
-                headers=headers,
-            )
+            r = await client.post(url, json=payload, headers=headers)
 
         if r.status_code == 403:
-            return Result.error("Caught by WAF or IP Block (403)")
+            return Result.error("Caught by WAF or IP Block (403)", url=show_url)
 
         if r.status_code == 429:
-            return Result.error("Rate limited (429)")
+            return Result.error("Rate limited (429)", url=show_url)
 
-        if r.status_code == 200:
-            return Result.taken(url=show_url)
+        if r.status_code != 200:
+            return Result.error(f"Unexpected response status: {r.status_code}", url=show_url)
 
-        if r.status_code == 302:
+        data = r.json()
+        exists = data.get("IfExistsResult")
+
+        if exists == PERSONAL_ACCOUNT:
+            return Result.taken(extra={"account_type": "personal"}, url=show_url)
+
+        if exists == BOTH_ACCOUNTS:
+            return Result.taken(extra={"account_type": "work or school, personal"}, url=show_url)
+
+        # Federated domains answer 0 for any address, the sign-in happens elsewhere.
+        if (data.get("Credentials") or {}).get("FederationRedirectUrl"):
+            return Result.error("Federated domain, Microsoft can't confirm the account", url=show_url)
+
+        # 0 and 1 are only reliable when the answer isn't flagged as throttled.
+        if data.get("ThrottleStatus") != 0:
+            return Result.error("Microsoft gave no reliable answer for this address", url=show_url)
+
+        if exists == WORK_ACCOUNT:
+            return Result.taken(extra={"account_type": "work or school"}, url=show_url)
+
+        if exists == NO_ACCOUNT:
             return Result.available(url=show_url)
 
-        return Result.error(f"Unexpected response status: {r.status_code}", url=show_url)
+        return Result.error("Unexpected response body, report it via GitHub issues", url=show_url)
 
     except httpx.ConnectTimeout:
-        return Result.error("Connection timed out")
+        return Result.error("Connection timed out", url=show_url)
 
     except httpx.ReadTimeout:
-        return Result.error("Server took too long to respond")
+        return Result.error("Server took too long to respond", url=show_url)
 
     except Exception as e:
-        return Result.error(e)
+        return Result.error(e, url=show_url)
 
 
 async def validate_office365(email: str) -> Result:
