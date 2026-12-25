@@ -1,10 +1,9 @@
-import httpx
 import re
-from user_scanner.core.helpers import get_global_timeout, get_proxy
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email):
+async def _check(email, client_factory: AsyncClientFactory = create_async_client):
     base_url = "https://mastodon.social"
     signup_url = f"{base_url}/auth/sign_up"
     post_url = f"{base_url}/auth"
@@ -16,9 +15,8 @@ async def _check(email):
         "origin": "https://mastodon.social"
     }
 
-    async with httpx.AsyncClient(
-        timeout=get_global_timeout() or 15.0,
-        proxy=get_proxy(),
+    async with client_factory(
+        timeout=15.0,
         http2=True,
         headers=headers,
         follow_redirects=True,
@@ -69,5 +67,5 @@ async def _check(email):
             return Result.error(e, url=base_url)
 
 
-async def validate_mastodon(email: str) -> Result:
-    return await _check(email)
+async def validate_mastodon(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

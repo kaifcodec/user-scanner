@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import random
 import string
 from user_scanner.core.result import Result
@@ -9,7 +9,7 @@ def _generate_device_id() -> str:
     return "".join(random.choices(string.hexdigits.lower(), k=16))
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://prod-api.hoichoi.dev/core/api/v1/auth/signinup/code"
     show_url = "https://www.hoichoi.tv"
 
@@ -36,7 +36,7 @@ async def _check(email: str) -> Result:
         'x-bypass-proxy': "true"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, params=params, json=payload, headers=headers, timeout=15.0)
 
@@ -61,8 +61,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_hoichoi(email: str) -> Result:
+async def validate_hoichoi(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Hoichoi email validator. Note: This will send a sign-in OTP email if it exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

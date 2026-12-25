@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 URL = "https://www.womanlog.com/womanlogweb/service/sessions_v1"
@@ -14,14 +14,14 @@ HEADERS = {
 }
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     payload = {
         "email": email,
         "password": "dummy_password_xyz123",
         "accountType": "NATIVE",
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(URL, json=payload, headers=HEADERS, timeout=6.0)
 
@@ -57,10 +57,10 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=SHOW_URL)
 
 
-async def validate_womanlog(email: str) -> Result:
+async def validate_womanlog(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     WomanLog email validator.
     Uses web login endpoint sessions_v1 (JSON). INCORRECT_PASSWORD = registered,
     EMAIL_NOT_FOUND = not registered.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

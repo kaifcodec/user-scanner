@@ -1,10 +1,11 @@
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 import urllib.parse
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://hackthebox.com"
     register_url = "https://account.hackthebox.com/register"
     api_url = "https://account.hackthebox.com/api/v1/user/email/verify"
@@ -28,7 +29,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
             r_init = await client.get(register_url, headers={'User-Agent': headers['User-Agent']})
 
             if r_init.status_code == 403:
@@ -69,5 +70,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_hackthebox(email: str) -> Result:
-    return await _check(email)
+async def validate_hackthebox(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

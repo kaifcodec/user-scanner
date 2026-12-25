@@ -1,9 +1,9 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 import re
 from user_scanner.core.result import Result
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     base_url = "https://www.fitnessblender.com"
     api_url = "https://www.fitnessblender.com/api/v1/validate/unique-email"
     show_url = "https://www.fitnessblender.com"
@@ -20,7 +20,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
             # Step 1: Visit homepage to get cookies (XSRF-TOKEN and FB_SESSION)
             # Laravel sets these in the Set-Cookie header
             r_init = await client.get(base_url, headers=headers)
@@ -79,5 +79,5 @@ async def _check(email: str) -> Result:
     except Exception as e:
         return Result.error(e)
 
-async def validate_fitnessblender(email: str) -> Result:
-    return await _check(email)
+async def validate_fitnessblender(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

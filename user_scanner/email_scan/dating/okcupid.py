@@ -1,9 +1,9 @@
 import secrets
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     token_url = "https://e2p-okapi.api.okcupid.com/graphql/AnonAuthToken"
     validate_url = "https://e2p-okapi.api.okcupid.com/graphql/ValidateEmail"
     show_url = "https://okcupid.com"
@@ -44,7 +44,7 @@ async def _check(email: str) -> Result:
         },
     }
 
-    async with httpx.AsyncClient() as client:
+    async with client_factory() as client:
         try:
             token_resp = await client.post(token_url, json=payload_token, headers=headers, timeout=6.0)
 
@@ -126,9 +126,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_okcupid(email: str) -> Result:
+async def validate_okcupid(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     OkCupid dating app email validator.
     Fetches an anonymous token and checks the ValidateEmail GraphQL query.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

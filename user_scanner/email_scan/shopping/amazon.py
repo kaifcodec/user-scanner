@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import re
 from html import unescape
 from user_scanner.core.result import Result
@@ -39,7 +40,7 @@ def _extract_form_action(html: str) -> str | None:
     return None
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Probe Amazon's sign-in flow to check if an email is registered.
 
@@ -70,7 +71,7 @@ async def _check(email: str) -> Result:
     )
 
     try:
-        async with httpx.AsyncClient(
+        async with client_factory(
             timeout=15.0, follow_redirects=True, headers=headers
         ) as client:
             # 1. Load the sign-in page and extract form fields + action URL
@@ -129,5 +130,5 @@ async def _check(email: str) -> Result:
         return Result.error(str(e), url=show_url)
 
 
-async def validate_amazon(email: str) -> Result:
-    return await _check(email)
+async def validate_amazon(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

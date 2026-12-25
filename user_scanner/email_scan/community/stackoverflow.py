@@ -1,9 +1,9 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
-    async with httpx.AsyncClient(timeout=15.0, http2=False, follow_redirects=True) as client:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    async with client_factory(timeout=15.0, http2=False, follow_redirects=True) as client:
         try:
             url = "https://stackoverflow.com/users/login"
             show_url = "https://stackoverflow.com"
@@ -39,5 +39,5 @@ async def _check(email: str) -> Result:
             return Result.error(f"unexpected exception: {e}")
 
 
-async def validate_stackoverflow(email: str) -> Result:
-    return await _check(email)
+async def validate_stackoverflow(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)
