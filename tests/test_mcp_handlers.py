@@ -175,6 +175,14 @@ def test_tool_schema_concurrency_minimum():
         assert props["cross_depth"]["maximum"] == 5
         assert props["cross_sweep"]["minimum"] == 0
         assert props["cross_sweep"]["maximum"] == 20
+        assert props["proxies"]["maxItems"] == 1000
+        assert props["proxies"]["items"]["maxLength"] == 2048
+        if t.name == "scan_username":
+            assert props["username"]["minLength"] == 1
+            assert props["username"]["maxLength"] == 255
+        else:
+            assert props["email"]["minLength"] == 3
+            assert props["email"]["maxLength"] == 254
 
 
 @pytest.mark.anyio
@@ -391,3 +399,119 @@ async def test_cancelling_mcp_cross_scan_defers_cleanup(monkeypatch):
         "late_proxy": "http://127.0.0.1:12345",
         "stdout_restored": False,
     }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "is_email, arguments, match",
+    [
+        # Invalid / oversized / control-char usernames
+        (False, {"username": "   "}, "must not be empty"),
+        (False, {"username": 12345}, "expected string"),
+        (False, {"username": True}, "expected string"),
+        (False, {"username": "é" * 300}, "at most 255"),
+        (False, {"username": "alice\x00bob"}, "control characters"),
+        (False, {"username": "alice\nbob"}, "control characters"),
+        (False, {"username": "\x1b[31malice"}, "control characters"),
+        (False, {"username": "alice\u202ebob"}, "control characters"),
+        # Invalid / oversized / control-char emails
+        (True, {"email": "not-an-email"}, "Invalid email format"),
+        (True, {"email": "user@localhost"}, "Invalid email format"),
+        (True, {"email": "a" * 245 + "@example.com"}, "at most 254"),
+        (True, {"email": "user@example.com\n"}, "control characters"),
+        (True, {"email": 123}, "expected string"),
+        # Bool-as-int on numeric fields
+        (False, {"username": "testuser", "timeout": True}, "Invalid timeout"),
+        (False, {"username": "testuser", "cross_depth": True}, "Invalid cross depth"),
+        (False, {"username": "testuser", "cross_sweep": False}, "Invalid cross sweep"),
+        # Non-bool values for boolean flags (e.g. "false" must never enable allow_loud)
+        (False, {"username": "testuser", "allow_loud": "false"}, "expected boolean"),
+        (False, {"username": "testuser", "no_nsfw": 1}, "expected boolean"),
+        (False, {"username": "testuser", "cross_scan": "true"}, "expected boolean"),
+        # Invalid cross-scan enums and scope types
+        (False, {"username": "testuser", "cross_links": "invalid"}, "Invalid cross_links"),
+        (False, {"username": "testuser", "cross_emails": 1}, "Invalid cross_emails"),
+        (False, {"username": "testuser", "category": 123}, "expected string"),
+        (False, {"username": "testuser", "module": ["github"]}, "expected string"),
+        (False, {"username": "testuser", "module": "g\x00ithub"}, "control characters"),
+        # Proxy list type, count, and URL validation
+        (False, {"username": "testuser", "proxies": "http://127.0.0.1:8080"}, "expected list"),
+        (False, {"username": "testuser", "proxies": ["http://127.0.0.1:8080"] * 1001}, "at most 1000"),
+        (False, {"username": "testuser", "proxies": ["file:///etc/passwd"]}, "Invalid proxy URL"),
+        (False, {"username": "testuser", "proxies": ["http://127.0.0.1:8080\r\nBad: 1"]}, "control characters"),
+        (False, {"username": "testuser", "proxies": ["   ", "#comment"]}, "No valid proxies"),
+    ],
+)
+@patch("user_scanner.mcp.handlers._run_scan")
+@patch("user_scanner.mcp.handlers.set_proxy_manager")
+async def test_execute_scan_rejects_malformed_inputs_before_side_effects(
+    mock_set_proxy, mock_run_scan, is_email, arguments, match
+):
+    from user_scanner.mcp.handlers import _scan_lock
+
+    with pytest.raises(ValueError, match=match):
+        await execute_scan(arguments, is_email=is_email)
+    mock_set_proxy.assert_not_called()
+    mock_run_scan.assert_not_called()
+    assert not _scan_lock.locked()
+
+
+@pytest.mark.anyio
+async def test_call_tool_and_list_modules_reject_non_strict_types():
+    with pytest.raises(ValueError, match="JSON object"):
+        await call_tool("scan_username", ["not", "a", "dict"])  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="expected boolean"):
+        await call_tool("list_available_modules", {"is_email": "true"})
+    with pytest.raises(ValueError, match="expected boolean"):
+        await call_tool("list_available_modules", {"no_nsfw": 1})
+
+
+@pytest.mark.anyio
+async def test_repeated_mcp_scans_rotating_proxies_close_clients_and_keep_executor(monkeypatch):
+    import types
+    import httpx
+    from types import SimpleNamespace
+    from user_scanner.core import orchestrator
+    from user_scanner.mcp import handlers
+
+    created_clients: list[object] = []
+
+    class TrackingClient:
+        def __init__(self, *, http2=False, proxy=None, verify=True):
+            self.proxy = proxy
+            self.closed = False
+            created_clients.append(self)
+
+        def request(self, method, url, **kwargs):
+            assert not self.closed
+            return SimpleNamespace(status_code=200)
+
+        def close(self):
+            self.closed = True
+
+    mod = types.ModuleType("dev.github")
+    mod.__file__ = "<in-memory>/dev/github.py"
+    setattr(
+        mod,
+        "validate_github",
+        lambda u: orchestrator.status_validate(
+            f"http://example.test/{u}", available=200, taken=404
+        ),
+    )
+
+    monkeypatch.setattr(httpx, "Client", TrackingClient)
+    monkeypatch.setattr(handlers, "find_module", lambda name, **kw: [mod])
+    monkeypatch.setattr(orchestrator, "find_category", lambda m: "Dev")
+    monkeypatch.setattr(orchestrator, "get_site_name", lambda m: "Github")
+
+    exec_before = orchestrator._shared_executor
+    for i in range(4):
+        proxy_url = f"http://127.0.0.1:{18080 + i}"
+        await execute_scan(
+            {"username": "testuser", "module": "github", "proxies": [proxy_url]},
+            is_email=False,
+        )
+        assert all(c.closed for c in created_clients)
+
+    assert len(created_clients) == 4
+    assert orchestrator._shared_executor is exec_before

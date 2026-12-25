@@ -1,7 +1,9 @@
 import html
 import re
+from urllib.parse import quote
 
-from user_scanner.core.orchestrator import generic_validate, Result
+from user_scanner.core.helpers import get_random_user_agent
+from user_scanner.core.orchestrator import Result, generic_validate
 
 # The profile header block, from the avatar to the close of its section. Only
 # this span belongs to the user: the page footer carries IFTTT's own corporate
@@ -17,26 +19,38 @@ _LINK_RE = re.compile(r'<a\b[^>]*href="(https?://[^"]+)"', re.I)
 _TAG_RE = re.compile(r"<[^>]+>")
 _WHITESPACE_RE = re.compile(r"\s+")
 
-_OWN_HOSTS = ("ifttt.com", "ift.tt")
+_OWN_HOSTS = ("ifttt.com", "ifttt.ai", "ift.tt")
 
 
 def validate_ifttt(user: str) -> Result:
+    safe_user = quote(user, safe="")
+    url = f"https://ifttt.ai/p/{safe_user}"
+    show_url = f"https://ifttt.ai/p/{user}"
+
     if "." in user:
-        return Result.available("Username cannot contain periods")
+        return Result.available("Username cannot contain periods", url=show_url)
 
-    url = f"https://ifttt.com/p/{user}"
-
-    def process(response):
+    def process(response) -> Result:
         if response.status_code == 404:
-            return Result.available()
-        elif response.status_code == 200:
+            if "Page Not Found - IFTTT" in response.text:
+                return Result.available(url=show_url)
+            return Result.error(
+                "IFTTT 404 response missing expected not-found marker", url=show_url
+            )
+        if response.status_code == 200 and _BLOCK_START in response.text:
             extra, media = _parse_profile(response.text)
-            return Result.taken(extra=extra, media=media)
+            return Result.taken(
+                extra=extra or None, media=media or None, url=show_url
+            )
 
-        return Result.error("Unexpected response body, report it via GitHub issues.")
+        return Result.error(
+            f"Unexpected response status: {response.status_code}", url=show_url
+        )
 
-    headers = {"User-Agent": "Mozilla/5.0"}
-    return generic_validate(url, process, show_url=url, headers=headers)
+    headers = {"User-Agent": get_random_user_agent()}
+    return generic_validate(
+        url, process, show_url=show_url, headers=headers, follow_redirects=True
+    )
 
 
 def _parse_profile(page: str) -> tuple[dict[str, str], dict[str, str]]:
@@ -66,9 +80,15 @@ def _parse_profile(page: str) -> tuple[dict[str, str], dict[str, str]]:
             bio = text
 
     links = [link for link in _LINK_RE.findall(block) if not _is_own_link(link)]
-    extra = {"joined": joined, "bio": bio, "connected_accounts": ", ".join(links)}
+    extra: dict[str, str] = {}
+    if joined:
+        extra["joined"] = joined
+    if bio:
+        extra["bio"] = bio
+    if links:
+        extra["connected_accounts"] = ", ".join(links)
 
-    media = {}
+    media: dict[str, str] = {}
     avatar = _AVATAR_RE.search(block)
     if avatar:
         media["avatar"] = _absolute(avatar.group(1))

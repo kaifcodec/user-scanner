@@ -1,17 +1,13 @@
 import urllib.parse
 
-from user_scanner.core.helpers import get_random_user_agent
-from user_scanner.core.orchestrator import Result, generic_validate
+from user_scanner.core.impersonate import impersonate_validate
+from user_scanner.core.result import Result
 
 
 def validate_buildingsinireland(user: str) -> Result:
     encoded_user = urllib.parse.quote(user)
     url = "https://buildingsinireland.miraheze.org/w/api.php"
     show_url = f"https://buildingsinireland.miraheze.org/wiki/User:{encoded_user}"
-    headers = {
-        "User-Agent": get_random_user_agent(),
-        "Accept": "application/json",
-    }
     params = {
         "action": "query",
         "format": "json",
@@ -52,11 +48,11 @@ def validate_buildingsinireland(user: str) -> Result:
 
         return Result.error(f"Unexpected response status {response.status_code}")
 
-    return generic_validate(
+    return impersonate_validate(
         url,
         process,
-        headers=headers,
+        headers={"Accept": "application/json"},
         params=params,
         show_url=show_url,
-        follow_redirects=True,
+        allow_redirects=True,
     )

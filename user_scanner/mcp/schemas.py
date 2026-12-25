@@ -97,10 +97,12 @@ def get_tool_list() -> list[types.Tool]:
         },
         "proxies": {
             "type": "array",
-            "items": {"type": "string"},
+            "maxItems": limits.MAX_PROXIES,
+            "items": {"type": "string", "maxLength": limits.MAX_PROXY_LENGTH},
             "description": (
                 "An optional list of proxy URLs (e.g. 'http://proxy:port') "
-                "to use for the scan. Recommended to avoid rate limits."
+                f"to use for the scan (at most {limits.MAX_PROXIES}). "
+                "Recommended to avoid rate limits."
             ),
         },
         "timeout": {
@@ -126,7 +128,12 @@ def get_tool_list() -> list[types.Tool]:
     username_props: dict[str, Any] = {
         "username": {
             "type": "string",
-            "description": "The handle/username to scan for.",
+            "minLength": 1,
+            "maxLength": limits.MAX_USERNAME_LENGTH,
+            "description": (
+                "The handle/username to scan for "
+                f"(at most {limits.MAX_USERNAME_LENGTH} characters, no control characters)."
+            ),
         },
     }
     username_props.update(basic_props)
@@ -135,7 +142,12 @@ def get_tool_list() -> list[types.Tool]:
     email_props: dict[str, Any] = {
         "email": {
             "type": "string",
-            "description": "The email address to scan for.",
+            "minLength": 3,
+            "maxLength": limits.MAX_EMAIL_LENGTH,
+            "description": (
+                "The email address to scan for "
+                f"(valid email syntax, at most {limits.MAX_EMAIL_LENGTH} characters)."
+            ),
         },
     }
     email_props.update(basic_props)

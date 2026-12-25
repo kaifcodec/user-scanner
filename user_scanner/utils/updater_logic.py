@@ -37,7 +37,8 @@ def check_for_updates():
             ).strip().lower()
 
             if choice == "y":
-                update_self()
+                if not update_self():
+                    sys.exit(1)
                 print(f"[{G}+{X}] {G}Update successful. Please restart the tool.{X}")
                 sys.exit(0)
 

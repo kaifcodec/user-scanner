@@ -1,6 +1,11 @@
+import subprocess
+import sys
+
+import pytest
+
 from user_scanner.core import helpers as hl
 from user_scanner.utils import update as upd
-import subprocess
+
 
 def test_default_config():
     configs = hl.load_config()
@@ -42,8 +47,37 @@ def test_update_self_prints_message_on_install_failure(monkeypatch, capsys):
 
     monkeypatch.setattr(subprocess, "check_call", fake_check_call)
 
-    upd.update_self()
+    result = upd.update_self()
 
     out = capsys.readouterr().out
     assert "Failed to update user-scanner" in out
-    assert len(calls) == 2  # uninstall attempted, then install attempted
+    assert len(calls) == 1
+    assert calls[0] == [sys.executable, "-m", "pip", "install", "--upgrade", "user-scanner"]
+    assert result is False
+
+
+def test_update_self_returns_true_on_success(monkeypatch, capsys):
+    calls = []
+    monkeypatch.setattr(subprocess, "check_call", lambda cmd: calls.append(cmd))
+    monkeypatch.setattr(upd, "get_version", lambda package: "9.9.9")
+
+    assert upd.update_self() is True
+
+    assert calls == [[sys.executable, "-m", "pip", "install", "--upgrade", "user-scanner"]]
+    out = capsys.readouterr().out
+    assert "Installed Version:" in out
+    assert "user-scanner: 9.9.9" in out
+
+
+@pytest.mark.parametrize("success, exit_code", [(False, 1), (True, 0)])
+def test_cli_update_reports_outcome(monkeypatch, capsys, success, exit_code):
+    from user_scanner import __main__ as cli
+
+    monkeypatch.setattr(sys, "argv", ["user-scanner", "--update"])
+    monkeypatch.setattr(cli, "update_self", lambda: success)
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+
+    assert exc.value.code == exit_code
+    assert ("Update successful" in capsys.readouterr().out) is success
