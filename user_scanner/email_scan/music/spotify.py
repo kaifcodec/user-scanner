@@ -1,10 +1,10 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
-    async with httpx.AsyncClient(timeout=15.0, http2=False, follow_redirects=True) as client:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    async with client_factory(timeout=15.0, http2=False, follow_redirects=True) as client:
         try:
             get_url = "https://www.spotify.com/in-en/signup"
             show_url = "https://spotify.com"
@@ -84,5 +84,5 @@ async def _check(email: str) -> Result:
             return Result.error(f"Exception: {e}")
 
 
-async def validate_spotify(email: str) -> Result:
-    return await _check(email)
+async def validate_spotify(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

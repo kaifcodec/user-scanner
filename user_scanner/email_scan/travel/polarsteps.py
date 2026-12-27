@@ -1,9 +1,9 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import secrets
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://www.polarsteps.com/api/users/validation/unique"
     show_url = "https://polarsteps.com"
 
@@ -28,7 +28,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(url, data=payload, headers=headers)
 
             if response.status_code == 403:
@@ -51,5 +51,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_polarsteps(email: str) -> Result:
-    return await _check(email)
+async def validate_polarsteps(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

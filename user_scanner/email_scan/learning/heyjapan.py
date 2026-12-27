@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://v2.heyjapan.net/password/passwordCode"
     show_url = "https://heyjapan.net"
 
@@ -16,7 +16,7 @@ async def _check(email: str) -> Result:
         'Content-Type': "application/json"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
 
@@ -38,8 +38,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_heyjapan(email: str) -> Result:
+async def validate_heyjapan(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     HeyJapan email validator. Note: This will send a restore code via email if it exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

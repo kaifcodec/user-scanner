@@ -1,9 +1,10 @@
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://emirates.com"
     url = "https://www.emirates.com/service/ekl/validate-email"
 
@@ -31,7 +32,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(url, params=params, content=json.dumps(payload), headers=headers)
             status = response.status_code
 
@@ -62,5 +63,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_emirates(email: str) -> Result:
-    return await _check(email)
+async def validate_emirates(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

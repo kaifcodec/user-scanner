@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://wap-api.dreame.com/Login/loginWithEmail"
     show_url = "https://www.dreame.com"
 
@@ -31,7 +31,7 @@ async def _check(email: str) -> Result:
         "referer": "https://www.dreame.com/",
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(url, params=params, headers=headers, timeout=6.0)
 
@@ -58,9 +58,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_dreame(email: str) -> Result:
+async def validate_dreame(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Dreame (Dreame Media / Ebooks) email validator.
     Checks loginWithEmail endpoint with a dummy password.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

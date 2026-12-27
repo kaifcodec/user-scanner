@@ -4,6 +4,7 @@ import json
 import time
 
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 
 from user_scanner.core.result import Result
 
@@ -29,13 +30,13 @@ def _signature(body: str, timestamp: str) -> str:
     return hashlib.sha256((value[half:] + value[:half]).encode()).hexdigest()
 
 
-async def validate_linga(email: str) -> Result:
+async def validate_linga(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """Check Linga's reset endpoint. Sends email for registered accounts."""
     url = "https://app.linga.io/api/v2/recovery"
     body = json.dumps({"email": email}, separators=(",", ":"))
     timestamp = str(int(time.time() // 60))
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(
                 url,
                 content=body,

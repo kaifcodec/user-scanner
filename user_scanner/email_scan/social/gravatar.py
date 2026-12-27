@@ -5,7 +5,7 @@ from collections.abc import Iterator
 
 import httpx
 
-from user_scanner.core.helpers import get_global_timeout
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 PROFILE_HOST = "https://gravatar.com"
@@ -42,16 +42,15 @@ ADV_DETAIL_KEYS = {
 }
 
 
-async def validate_gravatar(email: str) -> Result:
+async def validate_gravatar(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     email_clean = email.lower().strip()
-    timeout = get_global_timeout() or DEFAULT_TIMEOUT
     # Older profiles are only addressable by the legacy MD5 hash.
     hashes = [
         hashlib.sha256(email_clean.encode("utf-8")).hexdigest(),
         hashlib.md5(email_clean.encode("utf-8")).hexdigest(),
     ]
     try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        async with client_factory(timeout=DEFAULT_TIMEOUT, follow_redirects=True) as client:
             for email_hash in hashes:
                 response = await client.get(
                     f"https://www.gravatar.com/avatar/{email_hash}?d=404", headers=HEADERS

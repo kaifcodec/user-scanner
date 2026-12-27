@@ -1,4 +1,4 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import random
 from datetime import datetime, timezone
 from user_scanner.core.result import Result
@@ -14,7 +14,7 @@ def _get_amz_date() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.babbel.io/gamma/v2/en/users/"
     show_url = "https://play.google.com/store/apps/details?id=com.babbel.mobile.android.en"
 
@@ -46,7 +46,7 @@ async def _check(email: str) -> Result:
         'content-type': "application/json; charset=UTF-8"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
 
@@ -70,8 +70,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_babbel(email: str) -> Result:
+async def validate_babbel(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Babbel email validator. Checks registration endpoint without sending an email.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.sunnxt.com/user/v2/userAccountStatus/"
     show_url = "https://www.sunnxt.com"
 
@@ -24,7 +24,7 @@ async def _check(email: str) -> Result:
         'x-ucv': "5"
     }
 
-    async with httpx.AsyncClient(timeout=20.0, http2=True) as client:
+    async with client_factory(timeout=20.0, http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=20.0)
 
@@ -68,8 +68,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_sunnxt(email: str) -> Result:
+async def validate_sunnxt(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Sun NXT email validator. Checks if the email registered and returns account attributes.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

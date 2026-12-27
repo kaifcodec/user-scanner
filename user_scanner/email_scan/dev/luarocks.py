@@ -1,8 +1,8 @@
 import re
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url_forgot = "https://luarocks.org/user/forgot_password"
     show_url = "https://luarocks.org"
 
@@ -21,7 +21,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
+        async with client_factory(timeout=15.0, follow_redirects=True) as client:
             # Hit forgot password page directly to grab session cookie and form CSRF token
             init_res = await client.get(url_forgot, headers=headers)
             if init_res.status_code == 429:
@@ -75,5 +75,5 @@ async def _check(email: str) -> Result:
     except Exception as e:
         return Result.error(str(e), url=show_url)
 
-async def validate_luarocks(email: str) -> Result:
-    return await _check(email)
+async def validate_luarocks(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

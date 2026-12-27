@@ -1,6 +1,6 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.numiva.me/api/auth/register"
     show_url = "https://numsify.com"
     payload = {
@@ -19,7 +19,7 @@ async def _check(email: str) -> Result:
         'authorization': "Bearer null",
         'x-app-version': "1.4.53+73"
     }
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
             if response.status_code == 429:
@@ -34,8 +34,8 @@ async def _check(email: str) -> Result:
             return Result.error("Unexpected response body, report it via GitHub issues", url=show_url)
         except Exception as e:
             return Result.error(e, url=show_url)
-async def validate_numsify(email: str) -> Result:
+async def validate_numsify(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Numsify email validator. Checks registration endpoint without sending an email.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

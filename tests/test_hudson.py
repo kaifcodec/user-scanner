@@ -183,3 +183,25 @@ def test_run_hudson_scan_handles_exception(monkeypatch, capsys):
     hudson.run_hudson_scan("bob")
     out = capsys.readouterr().out
     assert "Error connecting to Hudson Rock" in out
+
+
+def test_run_hudson_scan_uses_configured_proxy_and_timeout(monkeypatch):
+    from user_scanner.core import helpers
+
+    seen = {}
+    monkeypatch.setattr(hudson, "check_hudson_permission", lambda target: True)
+
+    def factory(**kwargs):
+        seen.update(kwargs)
+        return DummyClient(response=DummyResponse(404))
+
+    monkeypatch.setattr(hudson.httpx, "Client", factory)
+    helpers.set_proxy_manager(proxies=["http://127.0.0.1:7777"])
+    helpers.set_global_timeout(4.5)
+    try:
+        hudson.run_hudson_scan("alice")
+    finally:
+        helpers.set_proxy_manager(proxies=None)
+        helpers.set_global_timeout(None)
+
+    assert seen == {"proxy": "http://127.0.0.1:7777", "timeout": 4.5}

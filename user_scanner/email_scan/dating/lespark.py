@@ -1,10 +1,10 @@
 import uuid
 import secrets
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api3.lespark.cn/login"
     show_url = "https://www.lespark.cn"
 
@@ -41,7 +41,7 @@ async def _check(email: str) -> Result:
         "request-id": req_id,
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.post(url, data=payload, headers=headers, timeout=6.0)
 
@@ -69,9 +69,9 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_lespark(email: str) -> Result:
+async def validate_lespark(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     LesPark dating app email validator.
     Checks login endpoint with dummy password.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

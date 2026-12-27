@@ -21,19 +21,19 @@ This project separates two kinds of checks:
 Minimal best-practices checklist for email modules
 
 - [ ] Put file in `user_scanner/email_scan/<category>/service.py`.
-- [ ] Export `async def validate_<service>(email: str) -> Result`.
-- [ ] Use `httpx.AsyncClient` for requests, with sensible timeouts and follow_redirects when needed.
+- [ ] Export `async def validate_<service>(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result`.
+- [ ] Use `client_factory` (defaulting to `create_async_client` from `user_scanner.core.helpers`) instead of `httpx.AsyncClient` directly so `-P` (proxy) and `-t` (timeout) are respected; pass default `timeout` to `client_factory(...)` (not per-request `client.get`/`client.post`), and `follow_redirects` when needed.
 - [ ] Add a short docstring describing environment variables (api keys), rate limits, and responsible-use note (if required)
 
 ### Example: Mastodon async example:
 
 ```python name=user_scanner/email_scan/social/mastodon.py
-import httpx
 import re
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Internal helper that performs the multi-step signup probe.
 
@@ -54,10 +54,10 @@ async def _check(email: str) -> Result:
         "origin": show_url,
     }
 
-    async with httpx.AsyncClient(http2=True, headers=headers, follow_redirects=True) as client:
+    async with client_factory(timeout=15.0, http2=True, headers=headers, follow_redirects=True) as client:
         try:
             # 1. Access the signup page to retrieve required CSRF tokens
-            initial_resp = await client.get(signup_url, timeout=15.0)
+            initial_resp = await client.get(signup_url)
             if initial_resp.status_code not in [200, 302]:
                 return Result.error(f"Failed to access signup page: {initial_resp.status_code}", url=show_url)
 
@@ -79,7 +79,7 @@ async def _check(email: str) -> Result:
                 "button": ""
             }
 
-            response = await client.post(post_url, data=payload, timeout=15.0)
+            response = await client.post(post_url, data=payload)
             res_text = response.text
             res_status = response.status_code
 
@@ -105,14 +105,14 @@ async def _check(email: str) -> Result:
             return Result.error(str(exc), url=show_url)
 
 
-async def validate_mastodon(email: str) -> Result:
+async def validate_mastodon(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Public validator used by the email mode.
 
     All email modules must export a 'validate_<name>' function that
     returns a Result object.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)
 
 
 ```

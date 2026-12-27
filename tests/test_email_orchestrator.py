@@ -132,3 +132,63 @@ def test_run_email_batch_passes_allow_loud_from_config_not_argv(monkeypatch):
     monkeypatch.setattr(sys, "argv", ["host", "--allow-loud"])
     email_orchestrator.run_email_module_batch(modules, "alice@example.com", ScanConfig())
     assert seen == {"async": False, "sync": False, "plain": True}
+
+
+def test_email_scan_uses_owned_client_factory(monkeypatch):
+    import importlib
+    import types
+    import httpx
+    from user_scanner.core import email_orchestrator, helpers
+    from user_scanner.core.result import Result, Status
+    from user_scanner.email_scan.dev import codecademy
+
+    original_inits = (httpx.AsyncClient.__init__, httpx.Client.__init__)
+    importlib.reload(email_orchestrator)
+    assert (httpx.AsyncClient.__init__, httpx.Client.__init__) == original_inits
+
+    calls = []
+    observed = {}
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            self.timeout = httpx.Timeout(kwargs.get("timeout", 5.0))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, *args, **kwargs):
+            return httpx.Response(200, text='<meta name="csrf-token" content="token">')
+
+        async def post(self, *args, **kwargs):
+            return httpx.Response(400, text="Email has already been taken")
+
+    def make_client(**kwargs):
+        calls.append(dict(kwargs))
+        return FakeClient(**kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", make_client)
+    unrelated = types.ModuleType("cat_a.unrelated")
+
+    async def validate_unrelated(email):
+        async with httpx.AsyncClient() as client:
+            observed["timeout"] = client.timeout
+        return Result.available(username=email)
+
+    unrelated.validate_unrelated = validate_unrelated
+    helpers.set_proxy_manager(proxies=["http://127.0.0.1:9999"])
+    helpers.set_global_timeout(None)
+    try:
+        results = email_orchestrator.run_email_module_batch(
+            [codecademy, unrelated], "alice@example.com", helpers.ScanConfig(timeout=6.0)
+        )
+    finally:
+        helpers.set_proxy_manager(proxies=None)
+        helpers.set_global_timeout(None)
+
+    assert {result.status for result in results} == {Status.TAKEN, Status.AVAILABLE}
+    scan_client = next(call for call in calls if "proxy" in call)
+    assert (scan_client["proxy"], scan_client["timeout"]) == ("http://127.0.0.1:9999", 6.0)
+    assert {} in calls and observed["timeout"] == httpx.Timeout(5.0)

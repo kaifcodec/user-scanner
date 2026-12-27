@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://huggingface.co/api/check-user-email"
     show_url = "https://huggingface.co"
     payload = {'email': email}
@@ -13,7 +13,7 @@ async def _check(email: str) -> Result:
         'referer': "https://huggingface.co/join",
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
             res_text = response.text
@@ -35,5 +35,5 @@ async def _check(email: str) -> Result:
             return Result.error(e)
 
 
-async def validate_huggingface(email: str) -> Result:
-    return await _check(email)
+async def validate_huggingface(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

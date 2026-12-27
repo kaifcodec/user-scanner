@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api.femometer.com/v1/user_location"
     show_url = "https://www.femometer.com"
 
@@ -25,7 +25,7 @@ async def _check(email: str) -> Result:
         'content-type': "application/json; charset=utf-8"
     }
 
-    async with httpx.AsyncClient(http2=True) as client:
+    async with client_factory(http2=True) as client:
         try:
             response = await client.get(url, params=params, headers=headers, timeout=6.0)
 
@@ -55,8 +55,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_femometer(email: str) -> Result:
+async def validate_femometer(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Femometer email validator. Checks user location endpoint for account existence.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

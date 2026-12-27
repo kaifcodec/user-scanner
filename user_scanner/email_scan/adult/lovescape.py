@@ -1,4 +1,5 @@
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import re
 from user_scanner.core.result import Result
 
@@ -17,7 +18,7 @@ async def _get_guest_uuid(client: httpx.AsyncClient) -> str:
     return ""
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://lovescape.com/api/front/auth/signup"
     show_url = "https://lovescape.com"
 
@@ -35,7 +36,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             # Step 1: Get guest UUID from config endpoint
             guest_uuid = await _get_guest_uuid(client)
 
@@ -125,5 +126,5 @@ async def _check(email: str) -> Result:
         return Result.error(str(e))
 
 
-async def validate_lovescape(email: str) -> Result:
-    return await _check(email)
+async def validate_lovescape(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)

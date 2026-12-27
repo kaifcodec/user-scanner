@@ -1,8 +1,8 @@
-import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     url = "https://api-prod.programminghub.io/v5/api/auth/recover/initiate"
     show_url = "https://play.google.com/store/apps/details?id=com.prghub.pro"
 
@@ -19,7 +19,7 @@ async def _check(email: str) -> Result:
         'content-type': "application/json; charset=UTF-8"
     }
 
-    async with httpx.AsyncClient(timeout=15.0, http2=True) as client:
+    async with client_factory(timeout=15.0, http2=True) as client:
         try:
             response = await client.post(url, json=payload, headers=headers, timeout=15.0)
 
@@ -44,8 +44,8 @@ async def _check(email: str) -> Result:
             return Result.error(e, url=show_url)
 
 
-async def validate_programminghub(email: str) -> Result:
+async def validate_programminghub(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     """
     Programming Hub email validator. Note: This will send a recovery email if it exists.
     """
-    return await _check(email)
+    return await _check(email, client_factory=client_factory)

@@ -1,9 +1,10 @@
 import httpx
+from user_scanner.core.helpers import AsyncClientFactory, create_async_client
 import json
 from user_scanner.core.result import Result
 
 
-async def _check(email: str) -> Result:
+async def _check(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
     show_url = "https://globaltimes.cn"
     url = "https://enapp.globaltimes.cn/api/user/login"
 
@@ -24,7 +25,7 @@ async def _check(email: str) -> Result:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with client_factory(timeout=15.0) as client:
             response = await client.post(url, content=json.dumps(payload), headers=headers)
             data = response.json()
             message = data.get("msg", "")
@@ -51,5 +52,5 @@ async def _check(email: str) -> Result:
         return Result.error(e)
 
 
-async def validate_globaltimes(email: str) -> Result:
-    return await _check(email)
+async def validate_globaltimes(email: str, client_factory: AsyncClientFactory = create_async_client) -> Result:
+    return await _check(email, client_factory=client_factory)
