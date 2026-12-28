@@ -3,7 +3,7 @@ import contextlib
 import difflib
 import json
 import logging
-import sys
+import os
 import mcp.types as types
 from typing import Any
 
@@ -179,7 +179,7 @@ async def execute_scan(arguments: dict, is_email: bool) -> list[types.TextConten
     # An unknown module or category is an error, not an empty scan
     _validate_scope(category, module_name, is_email, no_nsfw)
 
-    logger.info(f"Executing {'email' if is_email else 'username'} scan for: {target}")
+    logger.info(f"Executing {'email' if is_email else 'username'} scan.")
 
     config = ScanConfig(allow_loud=allow_loud, no_nsfw=no_nsfw, timeout=timeout)
 
@@ -204,9 +204,13 @@ async def execute_scan(arguments: dict, is_email: bool) -> list[types.TextConten
                 set_user_concurrency(_DEFAULT_USER_CONCURRENCY)
                 set_email_concurrency(_DEFAULT_EMAIL_CONCURRENCY)
 
-            # Redirect stdout to stderr so orchestrator print() calls
-            # don't corrupt the JSON-RPC stdio stream
-            with contextlib.redirect_stdout(sys.stderr):
+            # Discard the orchestrators' console output: on stdout it would
+            # corrupt the JSON-RPC stream, and on stderr it would put the scan
+            # target in the server's logs. The results go in the response.
+            with (
+                open(os.devnull, "w", encoding="utf-8") as devnull,
+                contextlib.redirect_stdout(devnull),
+            ):
                 results = await _run_in_thread(
                     _run_scan, target, config, is_email, category, module_name
                 )

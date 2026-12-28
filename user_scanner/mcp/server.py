@@ -22,6 +22,9 @@ logging.basicConfig(
 )
 logger = logging.getLogger("user-scanner-mcp")
 
+# httpx logs every request URL at INFO, and those URLs contain the scan target
+logging.getLogger("httpx").setLevel(logging.WARNING)
+
 app = Server("user-scanner")
 
 
