@@ -26,6 +26,7 @@ def into_pdf(
     total_modules: Optional[int] = None,
     include_media: bool = True,
     version: Optional[str] = None,
+    proxy_media: str = "skip",
 ) -> bytes:
     from user_scanner.core.pdf_generator import generate_pdf_report
 
@@ -36,5 +37,6 @@ def into_pdf(
         total_modules=total_modules,
         include_media=include_media,
         version=version,
+        proxy_media=proxy_media,
     )
 

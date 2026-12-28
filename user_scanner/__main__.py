@@ -181,10 +181,21 @@ def main():
 
     parser.add_argument("-f", "--format", choices=["csv", "json", "pdf"], help="Output format")
 
-    parser.add_argument(
+    pdf_media_group = parser.add_mutually_exclusive_group()
+
+    pdf_media_group.add_argument(
         "--no-pdf-media",
         action="store_true",
         help="Disable profile photo media fetching in PDF report generation (useful for metered proxies or saving bandwidth)",
+    )
+
+    pdf_media_group.add_argument(
+        "--pdf-media",
+        choices=["skip", "proxy", "direct"],
+        default="skip",
+        help="With -P, how to fetch profile photos hosted on a hostname for PDF reports: "
+        "skip them (default), download through the proxy (uses its bandwidth and trusts its DNS), "
+        "or download directly (exposes your real IP)",
     )
 
     parser.add_argument("-o", "--output", type=str, help="Output file path")
@@ -793,6 +804,7 @@ def main():
                         total_modules=len(t_results),
                         include_media=not args.no_pdf_media,
                         version=version_str,
+                        proxy_media=args.pdf_media,
                     )
                     with open(t_output, "wb") as f:
                         f.write(pdf_bytes)

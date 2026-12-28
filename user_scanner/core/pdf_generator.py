@@ -14,7 +14,7 @@ from datetime import datetime
 
 import httpcore
 import httpx
-from user_scanner.core.helpers import get_global_timeout, get_proxy
+from user_scanner.core.helpers import get_global_timeout, get_proxy, get_proxy_count
 
 try:
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn  # type: ignore[import-untyped,import-not-found]
@@ -80,6 +80,7 @@ _SVG_FORBIDDEN_PROLOG_RE = re.compile(
 _SVG_CSS_URL_RE = re.compile(r"url\(\s*['\"]?([^)'\"\s]+)", re.IGNORECASE)
 _SVG_BLOCKED_TAGS = frozenset({"image", "feimage", "script", "foreignobject"})
 _ALLOWED_MEDIA_SCHEMES = frozenset({"http", "https"})
+_PDF_MEDIA_MODES = ("skip", "proxy", "direct")
 
 
 def _is_numeric_label(label: str) -> bool:
@@ -138,12 +139,14 @@ class _ValidatedMediaTarget:
 
 
 def _resolve_media_target(
-    url: str, *, allow_dns: bool = True
+    url: str, *, allow_dns: bool = True, remote_dns: bool = False
 ) -> Tuple[Optional[_ValidatedMediaTarget], bool]:
     """Parse and resolve a media URL once.
 
     Returns ``(target, skipped_due_to_proxy)``, where the second element is True
     only when a valid hostname URL was skipped because ``allow_dns`` is False.
+    With ``remote_dns`` the hostname is left for the proxy to resolve: the target
+    has no ``ips``, so it can never be dialed through ``_PinnedMediaTransport``.
     """
     if not url or not isinstance(url, str) or _CONTROL_CHAR_RE.search(url):
         return None, False
@@ -196,10 +199,31 @@ def _resolve_media_target(
         if _is_alternate_ip_hostname(hostname):
             return None, False
 
-        if not allow_dns:
+        if not allow_dns and not remote_dns:
             return None, True
 
         ascii_host = stripped_host.encode("idna").decode("ascii")
+        if remote_dns:
+            # Check the host as httpx will send it: IDNA turns "127\u30020\u30020\u30021" into 127.0.0.1.
+            sent_host = httpx.URL(url).raw_host.decode("ascii").rstrip(".")
+            if (
+                sent_host == "localhost"
+                or sent_host.endswith(".localhost")
+                or _is_alternate_ip_hostname(sent_host)
+            ):
+                return None, False
+            return (
+                _ValidatedMediaTarget(
+                    url=url,
+                    scheme=scheme,
+                    hostname=ascii_host,
+                    port=port,
+                    ips=(),
+                    is_ip_literal=False,
+                ),
+                False,
+            )
+
         addrinfo = socket.getaddrinfo(ascii_host, port, type=socket.SOCK_STREAM)
         if not addrinfo:
             return None, False
@@ -424,19 +448,21 @@ def _fetch_validated_hop(
     headers: dict[str, str],
     timeout: float,
     proxy: Optional[str],
+    allow_proxy_dns: bool = False,
 ) -> Optional[httpx.Response]:
     """Fetch a single validated media hop without DNS rebinding or proxy DNS mismatch.
 
-    Proxy policy (fail-closed): when a proxy is configured, the client cannot
+    Default proxy policy (fail-closed): when a proxy is configured, the client cannot
     inspect or pin the remote proxy's outbound socket peer for hostnames without
     either trusting proxy-side DNS (SSRF via split-horizon/rebinding) or leaking
     local DNS past ``socks5h://`` proxies. Therefore proxied media fetches are
     permitted only for already-validated public IP literals; hostname media URLs
-    are skipped when a proxy is active. Ambient environment proxies are disabled
-    via ``trust_env=False``.
+    are skipped when a proxy is active, unless the user opted in to proxy-side DNS
+    with ``--pdf-media proxy`` (``allow_proxy_dns``). Ambient environment proxies
+    are disabled via ``trust_env=False``.
     """
     if proxy is not None:
-        if not target.is_ip_literal:
+        if not target.is_ip_literal and not allow_proxy_dns:
             return None
         with httpx.Client(
             proxy=proxy,
@@ -459,13 +485,17 @@ def _fetch_validated_hop(
 
 
 def _fetch_and_resize_image(
-    url: str, max_size: tuple = (600, 600), timeout: float = 5.0
+    url: str,
+    max_size: tuple = (600, 600),
+    timeout: float = 5.0,
+    proxy_media: str = "skip",
 ) -> Tuple[Optional[Any], bool]:
     if not PIL_AVAILABLE:
         return None, False
     global_timeout = get_global_timeout()
     effective_timeout = global_timeout if global_timeout is not None else timeout
-    proxy = get_proxy()
+    proxy = None if proxy_media == "direct" else get_proxy()
+    via_proxy = proxy is not None and proxy_media == "proxy"
     max_redirects = 5
     current_url = url
 
@@ -476,7 +506,9 @@ def _fetch_and_resize_image(
         resp = None
 
         for _ in range(max_redirects + 1):
-            target, proxy_skipped = _resolve_media_target(current_url, allow_dns=(proxy is None))
+            target, proxy_skipped = _resolve_media_target(
+                current_url, allow_dns=(proxy is None), remote_dns=via_proxy
+            )
             if target is None:
                 return None, proxy_skipped
 
@@ -485,6 +517,7 @@ def _fetch_and_resize_image(
                 headers=headers,
                 timeout=effective_timeout,
                 proxy=proxy,
+                allow_proxy_dns=via_proxy,
             )
             if resp is None:
                 return None, (proxy is not None and not target.is_ip_literal)
@@ -547,10 +580,17 @@ def fetch_and_resize_image(url: str, max_size: tuple = (600, 600), timeout: floa
     return image
 
 
-def download_images_parallel(items: List[tuple]) -> dict:
+def download_images_parallel(items: List[tuple], proxy_media: str = "skip") -> dict:
     downloaded_images: dict = {}
     if not items:
         return downloaded_images
+
+    if proxy_media == "direct" and get_proxy_count():
+        print(
+            "[!] Downloading profile images without the proxy (--pdf-media direct): "
+            "image hosts will see your real IP address.",
+            file=sys.stderr,
+        )
 
     max_workers = min(10, max(1, len(items)))
     proxy_skipped_count = 0
@@ -559,7 +599,7 @@ def download_images_parallel(items: List[tuple]) -> dict:
         nonlocal proxy_skipped_count
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_url = {
-                executor.submit(_fetch_and_resize_image, url): url
+                executor.submit(_fetch_and_resize_image, url, proxy_media=proxy_media): url
                 for url, _ in items
             }
             for future in concurrent.futures.as_completed(future_to_url):
@@ -592,7 +632,8 @@ def download_images_parallel(items: List[tuple]) -> dict:
         noun = "image" if proxy_skipped_count == 1 else "images"
         print(
             f"[!] Skipped {proxy_skipped_count} profile {noun} because a proxy (-P) is active; "
-            "hostname media URLs are disabled to prevent proxy-side SSRF.",
+            "hostname media URLs are disabled to prevent proxy-side SSRF. "
+            "Use --pdf-media proxy or --pdf-media direct to download them.",
             file=sys.stderr,
         )
 
@@ -606,7 +647,10 @@ def generate_pdf_report(
     total_modules: Optional[int] = None,
     include_media: bool = True,
     version: Optional[str] = None,
+    proxy_media: str = "skip",
 ) -> bytes:
+    if proxy_media not in _PDF_MEDIA_MODES:
+        raise ValueError(f"proxy_media must be one of {', '.join(_PDF_MEDIA_MODES)}, got {proxy_media!r}")
     if not REPORTLAB_AVAILABLE:
         raise ImportError(
             "ReportLab is required for PDF generation. "
@@ -783,7 +827,7 @@ def generate_pdf_report(
 
         if unique_photos:
             items = list(unique_photos.items())
-            downloaded_images = download_images_parallel(items)
+            downloaded_images = download_images_parallel(items, proxy_media=proxy_media)
 
             photo_cells = []
             for url, info in items:

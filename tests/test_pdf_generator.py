@@ -671,3 +671,153 @@ def test_pdf_fetches_loopback_media_and_redirect_blocked():
         thread.join()
 
 
+def _record_media_clients(monkeypatch, responses=None):
+    """Replace httpx.Client and return the list of (client kwargs, url) it was used with."""
+    from unittest.mock import MagicMock
+    import httpx
+    import user_scanner.core.pdf_generator as pdf_gen
+
+    monkeypatch.setattr(pdf_gen, "PIL_AVAILABLE", True)
+    monkeypatch.setattr(pdf_gen, "RICH_AVAILABLE", False)
+    requests = []
+
+    class RecordingClient:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return None
+
+        def get(self, url, **kwargs):
+            requests.append((self.kwargs, url))
+            location = (responses or {}).get(url)
+            resp = MagicMock()
+            resp.is_redirect = location is not None
+            resp.status_code = 302 if location else 404
+            resp.headers = {"Location": location}
+            return resp
+
+    monkeypatch.setattr(httpx, "Client", RecordingClient)
+    return pdf_gen, requests
+
+
+def _public_dns(monkeypatch):
+    import socket
+
+    lookups = []
+
+    def fake_getaddrinfo(host, port, *args, **kwargs):
+        lookups.append(host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, "", ("93.184.216.34", port))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", fake_getaddrinfo)
+    return lookups
+
+
+HOSTNAME_MEDIA = [("https://cdn.example.com/a.png", {"site": "A", "slNo": 1})]
+
+
+def test_pdf_media_proxy_mode_downloads_hostnames_without_local_dns(monkeypatch, capsys):
+    from user_scanner.core.helpers import set_proxy_manager
+
+    pdf_gen, requests = _record_media_clients(monkeypatch)
+    lookups = _public_dns(monkeypatch)
+    try:
+        set_proxy_manager(proxies=["socks5h://10.0.0.1:1080"])
+        pdf_gen.download_images_parallel(HOSTNAME_MEDIA, proxy_media="proxy")
+    finally:
+        set_proxy_manager(proxies=None)
+
+    assert [url for _, url in requests] == ["https://cdn.example.com/a.png"]
+    assert requests[0][0]["proxy"] == "socks5h://10.0.0.1:1080"
+    assert requests[0][0]["trust_env"] is False
+    assert lookups == []
+    assert capsys.readouterr().err == ""
+
+
+def test_pdf_media_direct_mode_uses_the_pinned_transport_and_says_so(monkeypatch, capsys):
+    from user_scanner.core.helpers import set_proxy_manager
+
+    pdf_gen, requests = _record_media_clients(monkeypatch)
+    _public_dns(monkeypatch)
+    try:
+        set_proxy_manager(proxies=["http://10.0.0.1:8080"])
+        pdf_gen.download_images_parallel(HOSTNAME_MEDIA, proxy_media="direct")
+    finally:
+        set_proxy_manager(proxies=None)
+
+    assert len(requests) == 1
+    assert requests[0][0]["proxy"] is None
+    assert isinstance(requests[0][0]["transport"], pdf_gen._PinnedMediaTransport)
+    assert "your real IP address" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["skip", "proxy", "direct"])
+def test_pdf_media_modes_change_nothing_without_a_proxy(monkeypatch, capsys, mode):
+    from user_scanner.core.helpers import set_proxy_manager
+
+    pdf_gen, requests = _record_media_clients(monkeypatch)
+    _public_dns(monkeypatch)
+    set_proxy_manager(proxies=None)
+    pdf_gen.download_images_parallel(HOSTNAME_MEDIA, proxy_media=mode)
+
+    assert len(requests) == 1
+    assert isinstance(requests[0][0]["transport"], pdf_gen._PinnedMediaTransport)
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.parametrize("mode", ["proxy", "direct"])
+@pytest.mark.parametrize("unsafe_url", ["http://127.0.0.1/a.png", "http://localhost/a.png", "http://127.1/a.png"])
+def test_pdf_media_modes_still_block_unsafe_urls_and_redirects(monkeypatch, mode, unsafe_url):
+    from user_scanner.core.helpers import set_proxy_manager
+
+    start = "https://cdn.example.com/a.png"
+    pdf_gen, requests = _record_media_clients(monkeypatch, responses={start: unsafe_url})
+    _public_dns(monkeypatch)
+    items = [(start, {"site": "A", "slNo": 1}), (unsafe_url, {"site": "B", "slNo": 2})]
+    try:
+        set_proxy_manager(proxies=["http://10.0.0.1:8080"])
+        result = pdf_gen.download_images_parallel(items, proxy_media=mode)
+    finally:
+        set_proxy_manager(proxies=None)
+
+    assert [url for _, url in requests] == [start]
+    assert all(image is None for image in result.values())
+
+
+@pytest.mark.parametrize("dot", ["\u3002", "\uff0e", "\uff61"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "169.254.169.254", "127.1", "localhost.", "a.localhost"])
+def test_pdf_media_proxy_mode_blocks_local_hosts_written_with_unicode_dots(monkeypatch, host, dot):
+    from user_scanner.core.helpers import set_proxy_manager
+
+    start = "https://cdn.example.com/a.png"
+    unsafe_url = f"http://{host.replace('.', dot)}/a.png"
+    pdf_gen, requests = _record_media_clients(monkeypatch, responses={start: unsafe_url})
+    items = [(start, {"site": "A", "slNo": 1}), (unsafe_url, {"site": "B", "slNo": 2})]
+    try:
+        set_proxy_manager(proxies=["http://10.0.0.1:8080"])
+        pdf_gen.download_images_parallel(items, proxy_media="proxy")
+    finally:
+        set_proxy_manager(proxies=None)
+
+    assert [url for _, url in requests] == [start]
+
+
+@pytest.mark.skipif(not REPORTLAB_AVAILABLE, reason="ReportLab not installed")
+def test_pdf_media_mode_must_be_known():
+    with pytest.raises(ValueError, match="proxy_media must be one of"):
+        generate_pdf_report("audit", "Username", [], proxy_media="tunnel")
+
+
+def test_pdf_media_flags_are_exclusive(monkeypatch, capsys):
+    import sys
+    from user_scanner.__main__ import main
+
+    monkeypatch.setattr(sys, "argv", ["user-scanner", "-u", "audit", "--no-pdf-media", "--pdf-media", "direct"])
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+    assert exc_info.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
