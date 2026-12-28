@@ -560,6 +560,75 @@ def test_svg_external_references_are_rejected_before_svglib():
         assert pdf_gen._is_safe_svg_bytes(payload) is False
 
 
+def test_pinned_media_transport_uses_httpx_ssl_context(monkeypatch):
+    import httpcore
+    import httpx
+    import user_scanner.core.pdf_generator as pdf_gen
+
+    sentinel_ctx = object()
+    captured = {}
+
+    class DummyPool:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(httpx, "create_ssl_context", lambda: sentinel_ctx)
+    monkeypatch.setattr(httpcore, "ConnectionPool", DummyPool)
+
+    target = pdf_gen._ValidatedMediaTarget(
+        url="https://93.184.216.34/avatar.png",
+        scheme="https",
+        hostname="93.184.216.34",
+        port=443,
+        ips=("93.184.216.34",),
+        is_ip_literal=True,
+    )
+    pdf_gen._PinnedMediaTransport(target)
+    assert captured.get("ssl_context") is sentinel_ctx
+
+
+def test_download_images_parallel_warns_once_for_proxied_hostnames(monkeypatch, capsys):
+    from unittest.mock import MagicMock
+    import user_scanner.core.pdf_generator as pdf_gen
+    from user_scanner.core.helpers import set_proxy_manager
+
+    monkeypatch.setattr(pdf_gen, "PIL_AVAILABLE", True)
+    monkeypatch.setattr(pdf_gen, "RICH_AVAILABLE", False)
+
+    def mock_hop(target, **kwargs):
+        resp = MagicMock()
+        resp.is_redirect = True
+        resp.status_code = 302
+        resp.headers = {"Location": "https://cdn.example.com/final.png"}
+        return resp
+
+    monkeypatch.setattr(pdf_gen, "_fetch_validated_hop", mock_hop)
+
+    try:
+        set_proxy_manager(proxies=["http://10.0.0.1:8080"])
+        items = [
+            ("https://avatars.example.com/one.png", {"site": "A", "slNo": 1}),
+            ("https://8.8.8.8/redirect-to-host", {"site": "B", "slNo": 2}),
+            ("http://127.0.0.1/loopback.png", {"site": "C", "slNo": 3}),
+            ("http://127.1/alt.png", {"site": "D", "slNo": 4}),
+        ]
+        result = pdf_gen.download_images_parallel(items)
+        assert all(v is None for v in result.values())
+        err = capsys.readouterr().err
+        assert err.count("Skipped") == 1
+        assert "Skipped 2 profile images because a proxy (-P) is active" in err
+
+        # No warning when Pillow is unavailable.
+        monkeypatch.setattr(pdf_gen, "PIL_AVAILABLE", False)
+        pdf_gen.download_images_parallel(items)
+        assert capsys.readouterr().err == ""
+    finally:
+        set_proxy_manager(proxies=None)
+
+
 @pytest.mark.skipif(not REPORTLAB_AVAILABLE, reason="ReportLab not installed")
 def test_pdf_fetches_loopback_media_and_redirect_blocked():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

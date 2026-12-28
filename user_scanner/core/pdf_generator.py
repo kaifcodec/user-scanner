@@ -6,6 +6,7 @@ import ipaddress
 import json
 import re
 import socket
+import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Iterator, List, Optional, Tuple, Union
@@ -136,62 +137,72 @@ class _ValidatedMediaTarget:
     is_ip_literal: bool
 
 
-def _resolve_safe_media_target(
+def _resolve_media_target(
     url: str, *, allow_dns: bool = True
-) -> Optional[_ValidatedMediaTarget]:
-    """Parse and resolve a media URL once, returning validated public IP(s) or None."""
+) -> Tuple[Optional[_ValidatedMediaTarget], bool]:
+    """Parse and resolve a media URL once.
+
+    Returns ``(target, skipped_due_to_proxy)``, where the second element is True
+    only when a valid hostname URL was skipped because ``allow_dns`` is False.
+    """
     if not url or not isinstance(url, str) or _CONTROL_CHAR_RE.search(url):
-        return None
+        return None, False
     try:
         parsed = urllib.parse.urlsplit(url)
         scheme = parsed.scheme.lower()
         if scheme not in _ALLOWED_MEDIA_SCHEMES:
-            return None
+            return None, False
         if parsed.username is not None or parsed.password is not None:
-            return None
+            return None, False
 
         port = parsed.port
         if port is None:
             port = 443 if scheme == "https" else 80
         elif not (1 <= port <= 65535):
-            return None
+            return None, False
 
         raw_hostname = parsed.hostname
         if not raw_hostname:
-            return None
+            return None, False
 
         hostname = raw_hostname.strip("[]").lower()
         if not hostname or "%" in hostname:
-            return None
+            return None, False
 
         stripped_host = hostname.rstrip(".")
         if not stripped_host or stripped_host == "localhost" or stripped_host.endswith(".localhost"):
-            return None
+            return None, False
 
         # Canonical IP literal: validate directly without touching DNS.
         try:
             ip = ipaddress.ip_address(hostname)
             if not is_safe_ip(ip):
-                return None
+                return None, False
             canonical_ip = str(ip)
-            return _ValidatedMediaTarget(
-                url=url,
-                scheme=scheme,
-                hostname=canonical_ip,
-                port=port,
-                ips=(canonical_ip,),
-                is_ip_literal=True,
+            return (
+                _ValidatedMediaTarget(
+                    url=url,
+                    scheme=scheme,
+                    hostname=canonical_ip,
+                    port=port,
+                    ips=(canonical_ip,),
+                    is_ip_literal=True,
+                ),
+                False,
             )
         except ValueError:
             pass
 
-        if not allow_dns or _is_alternate_ip_hostname(hostname):
-            return None
+        if _is_alternate_ip_hostname(hostname):
+            return None, False
+
+        if not allow_dns:
+            return None, True
 
         ascii_host = stripped_host.encode("idna").decode("ascii")
         addrinfo = socket.getaddrinfo(ascii_host, port, type=socket.SOCK_STREAM)
         if not addrinfo:
-            return None
+            return None, False
 
         validated_ips: List[str] = []
         seen_ips: set[str] = set()
@@ -200,25 +211,36 @@ def _resolve_safe_media_target(
             ip_str = str(sockaddr[0]).split("%")[0]
             ip = ipaddress.ip_address(ip_str)
             if not is_safe_ip(ip):
-                return None
+                return None, False
             canonical = str(ip)
             if canonical not in seen_ips:
                 seen_ips.add(canonical)
                 validated_ips.append(canonical)
 
         if not validated_ips:
-            return None
+            return None, False
 
-        return _ValidatedMediaTarget(
-            url=url,
-            scheme=scheme,
-            hostname=ascii_host,
-            port=port,
-            ips=tuple(validated_ips),
-            is_ip_literal=False,
+        return (
+            _ValidatedMediaTarget(
+                url=url,
+                scheme=scheme,
+                hostname=ascii_host,
+                port=port,
+                ips=tuple(validated_ips),
+                is_ip_literal=False,
+            ),
+            False,
         )
     except Exception:
-        return None
+        return None, False
+
+
+def _resolve_safe_media_target(
+    url: str, *, allow_dns: bool = True
+) -> Optional[_ValidatedMediaTarget]:
+    """Parse and resolve a media URL once, returning validated public IP(s) or None."""
+    target, _ = _resolve_media_target(url, allow_dns=allow_dns)
+    return target
 
 
 def is_safe_media_url(url: str) -> bool:
@@ -325,6 +347,7 @@ class _PinnedMediaTransport(httpx.BaseTransport):
             is_ip_literal=target.is_ip_literal,
         )
         self._pool = httpcore.ConnectionPool(
+            ssl_context=httpx.create_ssl_context(),
             max_connections=1,
             max_keepalive_connections=0,
             network_backend=backend,
@@ -435,9 +458,11 @@ def _fetch_validated_hop(
         return client.get(target.url, headers=headers)
 
 
-def fetch_and_resize_image(url: str, max_size: tuple = (600, 600), timeout: float = 5.0) -> Optional[Any]:
+def _fetch_and_resize_image(
+    url: str, max_size: tuple = (600, 600), timeout: float = 5.0
+) -> Tuple[Optional[Any], bool]:
     if not PIL_AVAILABLE:
-        return None
+        return None, False
     global_timeout = get_global_timeout()
     effective_timeout = global_timeout if global_timeout is not None else timeout
     proxy = get_proxy()
@@ -451,9 +476,9 @@ def fetch_and_resize_image(url: str, max_size: tuple = (600, 600), timeout: floa
         resp = None
 
         for _ in range(max_redirects + 1):
-            target = _resolve_safe_media_target(current_url, allow_dns=(proxy is None))
+            target, proxy_skipped = _resolve_media_target(current_url, allow_dns=(proxy is None))
             if target is None:
-                return None
+                return None, proxy_skipped
 
             resp = _fetch_validated_hop(
                 target,
@@ -462,23 +487,23 @@ def fetch_and_resize_image(url: str, max_size: tuple = (600, 600), timeout: floa
                 proxy=proxy,
             )
             if resp is None:
-                return None
+                return None, (proxy is not None and not target.is_ip_literal)
 
             if resp.is_redirect:
                 location = resp.headers.get("Location")
                 if not location:
-                    return None
+                    return None, False
                 current_url = urllib.parse.urljoin(current_url, location)
                 continue
             break
 
         if resp is None or resp.is_redirect or resp.status_code != 200:
-            return None
+            return None, False
 
         content_type = resp.headers.get("Content-Type", "")
         if SVGLIB_AVAILABLE and ("svg" in content_type.lower() or current_url.lower().endswith(".svg")):
             if not _is_safe_svg_bytes(resp.content):
-                return None
+                return None, False
             try:
                 drawing = svg2rlg(io.BytesIO(resp.content), resolve_entities=False)
                 if drawing and hasattr(drawing, "width") and hasattr(drawing, "height") and drawing.width > 0 and drawing.height > 0:
@@ -487,7 +512,7 @@ def fetch_and_resize_image(url: str, max_size: tuple = (600, 600), timeout: floa
                         drawing.scale(s, s)
                         drawing.width = drawing.width * s
                         drawing.height = drawing.height * s
-                    return drawing
+                    return drawing, False
             except Exception:
                 pass
 
@@ -511,10 +536,15 @@ def fetch_and_resize_image(url: str, max_size: tuple = (600, 600), timeout: floa
         img_byte_arr = io.BytesIO()
         final_img.save(img_byte_arr, format="JPEG", quality=90)
         img_byte_arr.seek(0)
-        return img_byte_arr
+        return img_byte_arr, False
     except Exception:
         pass
-    return None
+    return None, False
+
+
+def fetch_and_resize_image(url: str, max_size: tuple = (600, 600), timeout: float = 5.0) -> Optional[Any]:
+    image, _ = _fetch_and_resize_image(url, max_size=max_size, timeout=timeout)
+    return image
 
 
 def download_images_parallel(items: List[tuple]) -> dict:
@@ -523,17 +553,22 @@ def download_images_parallel(items: List[tuple]) -> dict:
         return downloaded_images
 
     max_workers = min(10, max(1, len(items)))
+    proxy_skipped_count = 0
 
     def _execute_downloads(progress_callback=None):
+        nonlocal proxy_skipped_count
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
             future_to_url = {
-                executor.submit(fetch_and_resize_image, url): url
+                executor.submit(_fetch_and_resize_image, url): url
                 for url, _ in items
             }
             for future in concurrent.futures.as_completed(future_to_url):
                 url = future_to_url[future]
                 try:
-                    downloaded_images[url] = future.result()
+                    image, proxy_skipped = future.result()
+                    downloaded_images[url] = image
+                    if proxy_skipped:
+                        proxy_skipped_count += 1
                 except Exception:
                     downloaded_images[url] = None
                 if progress_callback:
@@ -552,6 +587,14 @@ def download_images_parallel(items: List[tuple]) -> dict:
             _execute_downloads(progress_callback=lambda: progress.advance(task_id))
     else:
         _execute_downloads()
+
+    if proxy_skipped_count:
+        noun = "image" if proxy_skipped_count == 1 else "images"
+        print(
+            f"[!] Skipped {proxy_skipped_count} profile {noun} because a proxy (-P) is active; "
+            "hostname media URLs are disabled to prevent proxy-side SSRF.",
+            file=sys.stderr,
+        )
 
     return downloaded_images
 
