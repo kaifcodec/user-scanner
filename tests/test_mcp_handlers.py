@@ -402,6 +402,62 @@ async def test_cancelling_mcp_cross_scan_defers_cleanup(monkeypatch):
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("worker_fails", [False, True])
+async def test_client_cancellation_waits_without_spinning(monkeypatch, worker_fails):
+    import asyncio
+    import threading
+    import time
+    import mcp.types as types
+    from mcp.shared.exceptions import McpError
+    from mcp.shared.memory import create_connected_server_and_client_session
+    from user_scanner.mcp import handlers
+    from user_scanner.mcp.server import app
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def worker(*args):
+        started.set()
+        release.wait(10)
+        if worker_fails:
+            raise RuntimeError("scan failed")
+        return []
+
+    monkeypatch.setattr(handlers, "_run_scan", worker)
+    monkeypatch.setattr(handlers, "_scan_lock", asyncio.Lock())
+
+    async with create_connected_server_and_client_session(app) as session:
+        request_id = session._request_id
+        call = asyncio.create_task(session.call_tool("scan_username", {"username": "audit"}))
+        assert await asyncio.to_thread(started.wait, 5)
+        await session.send_notification(
+            types.ClientNotification(
+                types.CancelledNotification(
+                    method="notifications/cancelled",
+                    params=types.CancelledNotificationParams(requestId=request_id),
+                )
+            )
+        )
+        with pytest.raises(McpError):
+            await call
+
+        cpu_before = time.process_time()
+        await asyncio.sleep(1)
+        cpu_used = time.process_time() - cpu_before
+        still_locked = handlers._scan_lock.locked()
+        release.set()
+
+        # The server must survive the late end of the cancelled scan.
+        async with handlers._scan_lock:
+            pass
+        tools = await asyncio.wait_for(session.list_tools(), 5)
+
+    assert still_locked, "Lock must remain held while worker is alive"
+    assert cpu_used < 0.5, f"Waiting for the worker used {cpu_used:.2f}s of CPU"
+    assert tools.tools
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize(
     "is_email, arguments, match",
     [
