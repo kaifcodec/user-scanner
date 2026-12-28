@@ -492,6 +492,7 @@ def test_load_config_creates_default(tmp_path):
     assert data["auto_update_status"] is True
     assert data["auto_hudson_prompt"] is True
     assert data["auto_leakcheck_prompt"] is True
+    assert data["auto_vantaprism_prompt"] is True
 
 def test_load_config_reads_existing(tmp_path):
     config_file = tmp_path / "existing.json"

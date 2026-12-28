@@ -49,6 +49,7 @@ from user_scanner.core.result import Result, Status
 from user_scanner.core.version import load_local_version
 from user_scanner.core.hudson import run_hudson_scan
 from user_scanner.core.leakcheck import run_leakcheck_scan
+from user_scanner.core.vantaprism import run_vantaprism_scan
 from user_scanner.utils.update import update_self
 from user_scanner.utils.updater_logic import check_for_updates
 from user_scanner.core.loud_prompt import check_loud_module_permission
@@ -274,6 +275,13 @@ def main():
         action="store_true",
         dest="leakcheck_scan",
         help="Check for data breach intelligence using LeakCheck's public API",
+    )
+
+    parser.add_argument(
+        "--vantaprism", "--vantaprism-scan",
+        action="store_true",
+        dest="vantaprism_scan",
+        help="Check for infostealer intelligence using VantaPrism's free API",
     )
 
 
@@ -614,8 +622,13 @@ def main():
     validated_modules = []
     validated_categories = []
 
-    if args.hudson_scan or args.leakcheck_scan:
-        active_flag = "--hudson" if args.hudson_scan else "--leakcheck"
+    if args.hudson_scan or args.leakcheck_scan or args.vantaprism_scan:
+        if args.hudson_scan:
+            active_flag = "--hudson"
+        elif args.leakcheck_scan:
+            active_flag = "--leakcheck"
+        else:
+            active_flag = "--vantaprism"
         if args.cross_scan:
             print(f"{R}[✘] Error: --cross-scan cannot be used with {active_flag} {X}")
             sys.exit(1)
@@ -674,11 +687,13 @@ def main():
             print(f"\n{Fore.CYAN} Checking username: {shown_target}{Style.RESET_ALL}")
 
 
-        if args.hudson_scan or args.leakcheck_scan:
+        if args.hudson_scan or args.leakcheck_scan or args.vantaprism_scan:
             if args.hudson_scan:
                 run_hudson_scan(target, is_email)
             if args.leakcheck_scan:
                 run_leakcheck_scan(target, is_email)
+            if args.vantaprism_scan:
+                run_vantaprism_scan(target, is_email)
             continue
 
 
@@ -742,7 +757,7 @@ def main():
             r.seed_target = target
             
         results.extend(target_results)
-    if args.hudson_scan or args.leakcheck_scan:
+    if args.hudson_scan or args.leakcheck_scan or args.vantaprism_scan:
         sys.exit(0)
 
     is_pdf_export = args.format == "pdf" or (args.output and args.output.lower().endswith(".pdf"))

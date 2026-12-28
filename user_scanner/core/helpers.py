@@ -745,6 +745,7 @@ def load_config(path: str | Path | None = None) -> dict:
         "auto_update_status": True,
         "auto_hudson_prompt": True,
         "auto_leakcheck_prompt": True,
+        "auto_vantaprism_prompt": True,
         "auto_loud_single_module_prompt": True,
     }
     cp.parent.mkdir(parents=True, exist_ok=True)
