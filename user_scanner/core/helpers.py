@@ -77,6 +77,7 @@ LOUD_MODULES: Dict[str, List[str]] = {
         "luarocks",
         "talkme",
         "locanto",
+        "codewars",
     ],
 }
 

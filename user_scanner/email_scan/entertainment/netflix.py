@@ -41,7 +41,7 @@ async def _check(email: str) -> Result:
                 },
                 "extensions": {
                     "persistedQuery": {
-                        "id": "f6e8ddc6-79fb-4ff2-8e55-893d707887a4",
+                        "id": "34f7e656-3d59-475c-a6e6-d7f342fc2559",
                         "version": 102
                     }
                 }
@@ -57,6 +57,9 @@ async def _check(email: str) -> Result:
 
                 if "sign-up link" in resp_text or "create your account" in resp_text:
                     return Result.available(url=show_url)
+
+                if "Review your email address" in resp_text:
+                    return Result.error("Email address rejected by Netflix", url=show_url)
 
                 if '"errors"' in resp_text:
                     return Result.error("GraphQL error, report it via GitHub issues")
