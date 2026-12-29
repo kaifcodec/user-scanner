@@ -63,10 +63,13 @@ def test_permission_skips_prompt_when_disabled(monkeypatch):
     assert leakcheck.check_leakcheck_permission("bob") is True
 
 
-def test_permission_yes(monkeypatch):
+def test_permission_yes(monkeypatch, capsys):
     monkeypatch.setattr(leakcheck, "load_config", lambda: {"auto_leakcheck_prompt": True})
     monkeypatch.setattr("builtins.input", lambda *_: "y")
     assert leakcheck.check_leakcheck_permission("bob") is True
+    out = capsys.readouterr().out
+    assert "LeakCheck states that it does not store queries: https://leakcheck.io/privacy" in out
+    assert "may log queries" not in out
 
 
 def test_permission_no(monkeypatch):
