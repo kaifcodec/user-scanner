@@ -49,7 +49,7 @@ async def _check(email: str) -> Result:
                 if data.get("status") is True:
                     return Result.available(url=show_url)
 
-                return Result.available(url=show_url)
+                return Result.error("Unrecognized response from Emirates email validation")
 
             if status == 429:
                 return Result.error("Rate limited by Emirates")

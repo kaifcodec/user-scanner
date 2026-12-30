@@ -24,6 +24,8 @@ from user_scanner.core.limits import (
 LOUD_MODULES: Dict[str, List[str]] = {
     "user": [],
     "email": [
+        "anilist",
+        "nextdoor",
         "ravelry",
         "leetcode",
         "netflix",
