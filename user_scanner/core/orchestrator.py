@@ -6,7 +6,7 @@ import inspect
 import concurrent.futures
 from pathlib import Path
 from types import ModuleType
-from typing import Callable, Dict, Iterator, List, Optional, Set, Union
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Union
 import threading
 
 import httpx
@@ -43,6 +43,60 @@ def set_concurrency(val: int):
         _shared_executor = concurrent.futures.ThreadPoolExecutor(max_workers=desired_workers)
         old_executor.shutdown(wait=False)
 
+
+class ConcurrencySlot:
+    """One place in the scan's concurrency limit, given back exactly once.
+
+    A thread can't be stopped, so a synchronous validator that times out or is
+    cancelled keeps running. ``run_sync`` then keeps the slot taken until the
+    thread ends, but for at most one more ``timeout``, so that a validator that
+    never returns can't stall the scan.
+    """
+
+    def __init__(self, sem: asyncio.Semaphore) -> None:
+        self._sem = sem
+        self._released = False
+        self._held_by_thread = False
+
+    async def __aenter__(self) -> "ConcurrencySlot":
+        await self._sem.acquire()
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        if not self._held_by_thread:
+            self._release()
+
+    def _release(self) -> None:
+        if not self._released:
+            self._released = True
+            self._sem.release()
+
+    async def run_sync(
+        self, timeout: float, func: Callable[..., Result], *args: Any, **kwargs: Any
+    ) -> Result:
+        """Run a synchronous validator in a thread and wait at most ``timeout`` for it."""
+        ctx = contextvars.copy_context()
+        thread = _shared_executor.submit(ctx.run, func, *args, **kwargs)
+        try:
+            return await asyncio.wait_for(asyncio.wrap_future(thread), timeout=timeout)
+        finally:
+            # Not done means running: a validator still in the queue is cancelled by now
+            if not thread.done():
+                self._hold_for(thread, timeout)
+
+    def _hold_for(self, thread: "concurrent.futures.Future[Result]", max_seconds: float) -> None:
+        self._held_by_thread = True
+        loop = asyncio.get_running_loop()
+        loop.call_later(max_seconds, self._release)
+
+        def on_thread_end(_: object) -> None:
+            # The scan may be over by now, and its event loop closed
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(self._release)
+
+        thread.add_done_callback(on_thread_end)
+
+
 async def _async_worker(
     module: ModuleType,
     username: str,
@@ -52,7 +106,7 @@ async def _async_worker(
     cat_override: Optional[str] = None,
     on_start: Optional[Callable[[str], None]] = None
 ) -> Result:
-    async with sem:
+    async with ConcurrencySlot(sem) as slot:
         site_name = get_site_name(module)
         if on_start:
             on_start(site_name)
@@ -76,12 +130,7 @@ async def _async_worker(
             if inspect.iscoroutinefunction(func):
                 result = await asyncio.wait_for(func(username), timeout=module_timeout)
             else:
-                loop = asyncio.get_running_loop()
-                ctx = contextvars.copy_context()
-                result = await asyncio.wait_for(
-                    loop.run_in_executor(_shared_executor, ctx.run, func, username),
-                    timeout=module_timeout
-                )
+                result = await slot.run_sync(module_timeout, func, username)
         except asyncio.TimeoutError:
             result = Result.error(f"Module execution timed out after {module_timeout}s")
         except Exception as e:
