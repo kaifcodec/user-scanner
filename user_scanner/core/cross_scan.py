@@ -344,17 +344,25 @@ def _fresh_emails(source: List[Result], emails: str, scanned: Set[str]) -> List[
     return rank_emails(pivots, build_anchors(confirmed=_followable(source)))
 
 
+_FOLLOWABLE_CONFIDENCE = frozenset({Confidence.CONFIRMED.value, Confidence.LIKELY.value})
+
+
 def _followable(round_results: List[Result]) -> List[Result]:
     """The hits a further round may pivot off.
 
-    An account whose metadata names someone else is a handle collision, and
-    following its links would walk into a stranger's footprint.
+    Only accounts tied to the target ('confirmed' or 'likely') are safe to
+    mine for further pivots; unlinked 'candidate' hits and 'conflicting'
+    hits can belong to unrelated people who share a handle. Unscored initial
+    results ('confidence' not yet set) remain followable for the first round.
     """
     return [
         result
         for result in round_results
         if result.is_found()
-        and result.extra.get("confidence") != Confidence.CONFLICTING.value
+        and (
+            result.extra.get("confidence") is None
+            or result.extra.get("confidence") in _FOLLOWABLE_CONFIDENCE
+        )
     ]
 
 
