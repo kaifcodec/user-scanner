@@ -4,19 +4,22 @@ import random
 import re
 import string
 
-import httpx
+from curl_cffi.requests import AsyncSession
 
+from user_scanner.core.helpers import get_global_timeout, get_proxy
 from user_scanner.core.result import Result
 
 SIGN_PATTERN = re.compile(
     r"""
     \s*function\(x\)\s*\{\s*try\s*\{\s*return\s*\[
-    '([^'\\]*)',\s*x\.codePointAt\(0\)\s*\*\s*x\.length\s*\^\s*(\d+),
-    \s*\[\s*([0-3]\s*,\s*[0-3]\s*,\s*[0-3]\s*,\s*[0-3])\s*\]\.map\(function\(i\)\s*\{\s*return\s*\[
-    '([^'\\]*)','([^'\\]*)','([^'\\]*)','([^'\\]*)'
-    \]\[i\]\s*\}\)\.join\(''\),\s*'([^'\\]*)'
-    \]\.join\('\ '\)\s*;?\s*\}\s*catch\s*\(e\)\s*\{
-    \s*return\s*'error'\s*;?\s*\}\s*\}\s*
+    \s*'([^'\\]*)',\s*x\.codePointAt\(0\)\s*\*\s*x\.length\s*\^\s*(\d+),\s*
+    \[\s*(['"]?)([0-3](?:\s*,\s*[0-3]){3})\3\s*\]\.map\(function\(i\)\s*\{\s*
+    return\s*\[\s*
+    '([^'\\]*)',\s*'([^'\\]*)',\s*'([^'\\]*)',\s*'([^'\\]*)'
+    \s*\]\[i\]\s*\}\)\.join\(''\),\s*
+    '([^'\\]*)'\s*
+    \]\.join\('\ '\)\s*;?\s*\}\s*catch\s*\(e\)\s*\{\s*
+    return\s*'error'\s*;?\s*\}\s*\}\s*
 """,
     re.VERBOSE,
 )
@@ -48,9 +51,14 @@ def _compute_signed3(email: str, source: str) -> str:
     match = SIGN_PATTERN.fullmatch(source)
     if not match:
         raise ValueError("Unrecognized sign_fn format")
-    prefix, mask, order, a, b, c, d, suffix = match.groups()
-    fragments = (a, b, c, d)
-    block = "".join(fragments[int(index.strip())] for index in order.split(","))
+    prefix, mask, quote, order, a, b, c, d, suffix = match.groups()
+    if quote:
+        # In JavaScript, ['1,2,0,3'].map(fn).join('') evaluates to ''
+        # because indexing an array of 4 items with '1,2,0,3' yields undefined.
+        block = ""
+    else:
+        fragments = (a, b, c, d)
+        block = "".join(fragments[int(index.strip())] for index in order.split(","))
     points = _codepoints(email)
     product = points[0] * _js_length(email) if points else 0
     number = _int32(_int32(product) ^ _int32(int(mask)))
@@ -147,47 +155,38 @@ async def _check(email: str) -> Result:
     Check whether an email address is already registered on Secret Benefits
     by querying the signup flow in multiple steps.
     """
-    from user_scanner.core.helpers import get_global_timeout
-
-    timeout = get_global_timeout()
-    if timeout is None:
-        timeout = 15.0
+    timeout = get_global_timeout() or 20.0
+    proxy = get_proxy()
 
     show_url = "https://www.secretbenefits.com"
     signup_url = f"{show_url}/signup/man"
     data_url = f"{show_url}/signup/data/man"
     submit_url = f"{show_url}/signup/submit"
-    user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
 
     headers = {
-        "User-Agent": user_agent,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Connection": "keep-alive",
     }
 
     data_headers = {
-        "User-Agent": user_agent,
         "Accept": "application/json",
     }
 
     if not isinstance(email, str):
         return Result.error("Email must be a string", url=show_url)
 
-    async with httpx.AsyncClient(
-        http2=False, follow_redirects=True, timeout=timeout
+    async with AsyncSession(
+        proxy=proxy, impersonate="chrome124", timeout=timeout
     ) as client:
         try:
             init_resp = await client.get(signup_url, headers=headers)
-        except httpx.TimeoutException:
-            return Result.error("Signup page request timed out", url=show_url)
-        except httpx.RequestError as exc:
+        except Exception as exc:
             return Result.error(f"Signup page request failed: {exc}", url=show_url)
 
         if init_resp.status_code == 429:
             return Result.error(
                 "Rate limited while accessing signup page", url=show_url
             )
-        if not init_resp.is_success:
+        if init_resp.status_code != 200:
             return Result.error(
                 f"Failed to access signup page: HTTP {init_resp.status_code}",
                 url=show_url,
@@ -195,14 +194,12 @@ async def _check(email: str) -> Result:
 
         try:
             data_resp = await client.get(data_url, headers=data_headers)
-        except httpx.TimeoutException:
-            return Result.error("Signup data request timed out", url=show_url)
-        except httpx.RequestError as exc:
+        except Exception as exc:
             return Result.error(f"Signup data request failed: {exc}", url=show_url)
 
         if data_resp.status_code == 429:
             return Result.error("Rate limited while fetching signup data", url=show_url)
-        if not data_resp.is_success:
+        if data_resp.status_code != 200:
             return Result.error(
                 f"Failed to fetch signup data: HTTP {data_resp.status_code}",
                 url=show_url,
@@ -224,6 +221,10 @@ async def _check(email: str) -> Result:
                 "Missing or invalid sign_fn in signup data", url=show_url
             )
 
+        csrf = client.cookies.get("CSRF-TOKEN")
+        if csrf:
+            data_headers["X-CSRF-Token"] = csrf
+
         try:
             payload = _build_payload(email, sign_fn)
         except (ValueError, TypeError, KeyError, IndexError) as exc:
@@ -235,15 +236,11 @@ async def _check(email: str) -> Result:
                 headers=data_headers,
                 json=payload,
             )
-        except httpx.TimeoutException:
-            return Result.error(
-                "Signup submission timed out; server outcome is unknown",
-                url=show_url,
-            )
-        except httpx.RequestError as exc:
+        except Exception as exc:
             return Result.error(f"Signup submission failed: {exc}", url=show_url)
-        except (TypeError, ValueError, UnicodeError):
-            return Result.error("Could not encode signup payload", url=show_url)
+
+        if response.status_code == 429:
+            return Result.error("Rate limited while submitting signup", url=show_url)
 
         try:
             data = response.json()
@@ -259,12 +256,18 @@ async def _check(email: str) -> Result:
                 url=show_url,
             )
 
-        error_message = data.get("error_message")
-        if isinstance(error_message, str) and error_message.strip():
+        error_message = data.get("error_message") or data.get("message")
+        if (
+            isinstance(error_message, str)
+            and error_message.strip()
+            and "country or region" in error_message.lower()
+        ):
             return Result.error(error_message, url=show_url)
 
         errors = data.get("fieldErrors")
         if not isinstance(errors, dict):
+            if isinstance(error_message, str) and error_message.strip():
+                return Result.error(error_message, url=show_url)
             return Result.error(
                 "Missing or invalid fieldErrors in submission response",
                 url=show_url,
@@ -277,10 +280,27 @@ async def _check(email: str) -> Result:
                 url=show_url,
             )
 
-        if "Email is invalid" in email_errors:
+        if any(
+            "taken" in str(err).lower()
+            or "already" in str(err).lower()
+            or "registered" in str(err).lower()
+            for err in email_errors
+        ):
             return Result.taken(url=show_url)
 
-        return Result.available(url=show_url)
+        if email_errors:
+            joined = ", ".join(str(err) for err in email_errors)
+            return Result.error(f"Email rejected: {joined}", url=show_url)
+
+        if any(bool(v) for k, v in errors.items() if k != "email"):
+            return Result.available(url=show_url)
+
+        if isinstance(error_message, str) and error_message.strip():
+            return Result.error(error_message, url=show_url)
+
+        return Result.error(
+            "Unexpected empty fieldErrors in submission response", url=show_url
+        )
 
 
 async def validate_secretbenefits(email: str) -> Result:

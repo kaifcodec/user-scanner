@@ -5,6 +5,7 @@ must never become a path segment, and a symlink planted inside the output
 directory must not redirect a report onto a file outside it.
 """
 
+import os
 import re
 import unicodedata
 from pathlib import Path
@@ -25,6 +26,15 @@ def slug_target(target: str, limit: int = 48) -> str:
     if not text:
         return "target"
     return text[:limit]
+
+
+def owner_only_opener(path: str, flags: int) -> int:
+    """``open()`` opener that creates report files readable by their owner only.
+
+    Reports hold targets and profile data. A file that already exists keeps
+    the permissions it has.
+    """
+    return os.open(path, flags, 0o600)
 
 
 def export_path_for_target(

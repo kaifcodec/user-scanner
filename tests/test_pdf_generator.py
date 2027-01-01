@@ -1,3 +1,5 @@
+import contextlib
+
 import pytest
 from user_scanner.core.result import Result
 from user_scanner.core.formatter import into_pdf
@@ -97,7 +99,6 @@ def test_pdf_no_reportlab_import_error(monkeypatch):
 
 
 def test_fetch_and_resize_image_routes_through_proxy(monkeypatch):
-    from unittest.mock import MagicMock
     import httpx
     import user_scanner.core.pdf_generator as pdf_gen
     from user_scanner.core.helpers import set_proxy_manager, set_global_timeout
@@ -116,11 +117,8 @@ def test_fetch_and_resize_image_routes_through_proxy(monkeypatch):
         def __exit__(self, exc_type, exc, tb):
             return None
 
-        def get(self, url, **kwargs):
-            resp = MagicMock()
-            resp.is_redirect = False
-            resp.status_code = 404
-            return resp
+        def stream(self, method, url, **kwargs):
+            return contextlib.nullcontext(httpx.Response(404))
 
     monkeypatch.setattr(httpx, "Client", DummyClient)
 
@@ -139,7 +137,6 @@ def test_fetch_and_resize_image_routes_through_proxy(monkeypatch):
 
 
 def test_fetch_and_resize_image_no_proxy(monkeypatch):
-    from unittest.mock import MagicMock
     import httpx
     import user_scanner.core.pdf_generator as pdf_gen
     from user_scanner.core.helpers import set_proxy_manager, set_global_timeout
@@ -158,11 +155,8 @@ def test_fetch_and_resize_image_no_proxy(monkeypatch):
         def __exit__(self, exc_type, exc, tb):
             return None
 
-        def get(self, url, **kwargs):
-            resp = MagicMock()
-            resp.is_redirect = False
-            resp.status_code = 404
-            return resp
+        def stream(self, method, url, **kwargs):
+            return contextlib.nullcontext(httpx.Response(404))
 
     monkeypatch.setattr(httpx, "Client", DummyClient)
 
@@ -195,7 +189,7 @@ def test_fetch_and_resize_image_proxy_failure_returns_none(monkeypatch):
         def __exit__(self, exc_type, exc, tb):
             return None
 
-        def get(self, url, **kwargs):
+        def stream(self, method, url, **kwargs):
             raise httpx.ProxyError("Proxy connection refused")
 
     monkeypatch.setattr(httpx, "Client", FailingClient)
@@ -671,3 +665,135 @@ def test_pdf_fetches_loopback_media_and_redirect_blocked():
         thread.join()
 
 
+def _serve_media(monkeypatch, handler):
+    """Route the pinned media transport to an in-memory httpx handler."""
+    import httpx
+    import user_scanner.core.pdf_generator as pdf_gen
+    from user_scanner.core.helpers import set_proxy_manager
+
+    set_proxy_manager(proxies=None)
+    monkeypatch.setattr(pdf_gen, "_PinnedMediaTransport", lambda target: httpx.MockTransport(handler))
+    return pdf_gen
+
+
+def _png(size, mode="RGB"):
+    import io
+
+    PILImage = pytest.importorskip("PIL.Image")
+    out = io.BytesIO()
+    PILImage.new(mode, size).save(out, format="PNG")
+    return out.getvalue()
+
+
+def _fetch(pdf_gen, url="http://8.8.8.8/avatar.png"):
+    target = pdf_gen._resolve_safe_media_target(url)
+    return pdf_gen._fetch_validated_hop(target, headers={}, timeout=5.0, proxy=None)
+
+
+@pytest.mark.parametrize("declared_length", [None, "10"])
+def test_media_download_stops_at_the_byte_limit(monkeypatch, declared_length):
+    import httpx
+
+    sent = []
+
+    def body():
+        for _ in range(100):
+            sent.append(1)
+            yield b"x" * 1000
+
+    headers = {"Content-Length": declared_length} if declared_length else {}
+    pdf_gen = _serve_media(monkeypatch, lambda request: httpx.Response(200, headers=headers, content=body()))
+    monkeypatch.setattr(pdf_gen, "_MAX_MEDIA_BYTES", 5000)
+
+    assert _fetch(pdf_gen) is None
+    assert len(sent) == 6
+
+
+def test_media_download_stops_at_the_deadline(monkeypatch):
+    import httpx
+
+    clock = [0.0]
+    sent = []
+
+    def drip():
+        for _ in range(100):
+            sent.append(1)
+            clock[0] += 10
+            yield b"x"
+
+    pdf_gen = _serve_media(monkeypatch, lambda request: httpx.Response(200, content=drip()))
+    monkeypatch.setattr(pdf_gen.time, "monotonic", lambda: clock[0])
+
+    assert _fetch(pdf_gen) is None
+    assert len(sent) == 4
+
+
+def test_media_download_refuses_compressed_bodies(monkeypatch):
+    import gzip
+    import httpx
+
+    requested = []
+
+    def handler(request):
+        requested.append(request.headers["Accept-Encoding"])
+        return httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(gzip.compress(b"x" * 1000)))
+
+    pdf_gen = _serve_media(monkeypatch, handler)
+
+    assert _fetch(pdf_gen) is None
+    assert requested == ["identity"]
+
+
+@pytest.mark.parametrize("status", [302, 500])
+def test_media_download_does_not_read_other_bodies(monkeypatch, status):
+    import httpx
+
+    def body():
+        raise AssertionError("body must not be read")
+        yield b""
+
+    headers = {"Location": "http://1.1.1.1/next.png"}
+    pdf_gen = _serve_media(monkeypatch, lambda request: httpx.Response(status, headers=headers, content=body()))
+
+    resp = _fetch(pdf_gen)
+    assert resp is not None
+    assert resp.status_code == status
+    assert resp.headers["Location"] == "http://1.1.1.1/next.png"
+
+
+def test_media_image_over_the_pixel_limit_is_not_decoded(monkeypatch):
+    import httpx
+
+    PILImage = pytest.importorskip("PIL.Image")
+    png = _png((200, 100), mode="1")
+    pdf_gen = _serve_media(monkeypatch, lambda request: httpx.Response(200, content=iter([png])))
+
+    assert pdf_gen.fetch_and_resize_image("http://8.8.8.8/avatar.png") is not None
+
+    decoded = []
+    monkeypatch.setattr(pdf_gen, "_MAX_MEDIA_PIXELS", 200 * 100 - 1)
+    monkeypatch.setattr(PILImage.Image, "convert", lambda *args, **kwargs: decoded.append(1))
+    assert pdf_gen.fetch_and_resize_image("http://8.8.8.8/avatar.png") is None
+    assert decoded == []
+
+
+@pytest.mark.parametrize("image_format", ["EPS", "ICO"])
+def test_media_image_in_an_unexpected_format_is_refused(monkeypatch, image_format):
+    import io
+    import httpx
+
+    PILImage = pytest.importorskip("PIL.Image")
+    opened = []
+    real_open = PILImage.open
+
+    def spy(fp, *args, **kwargs):
+        opened.append(kwargs.get("formats"))
+        return real_open(fp, *args, **kwargs)
+
+    out = io.BytesIO()
+    PILImage.new("RGB", (32, 32)).save(out, format=image_format)
+    pdf_gen = _serve_media(monkeypatch, lambda request: httpx.Response(200, content=iter([out.getvalue()])))
+    monkeypatch.setattr(pdf_gen.PILImage, "open", spy)
+
+    assert pdf_gen.fetch_and_resize_image("http://8.8.8.8/avatar.png") is None
+    assert "PNG" in opened[0] and image_format not in opened[0]
