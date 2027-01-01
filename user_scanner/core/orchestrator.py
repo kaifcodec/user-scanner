@@ -24,6 +24,7 @@ from user_scanner.core.helpers import (
     get_global_timeout,
 )
 from user_scanner.core import limits
+from user_scanner.core.impersonate import scan_session_pool
 from user_scanner.core.result import Result
 from user_scanner.core.terminal import scanning_description
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
@@ -415,11 +416,15 @@ _current_client_pool: contextvars.ContextVar[Optional[ClientPool]] = contextvars
 
 @contextlib.contextmanager
 def scan_client_pool(max_size: int = DEFAULT_CLIENT_POOL_SIZE) -> Iterator[ClientPool]:
-    """Bind a scan-owned ``ClientPool`` for the duration of a scan and close it on exit."""
+    """Bind a scan-owned ``ClientPool`` for the duration of a scan and close it on exit.
+
+    The scan's impersonating sessions have the same lifetime.
+    """
     pool = ClientPool(max_size=max_size)
     token = _current_client_pool.set(pool)
     try:
-        yield pool
+        with scan_session_pool():
+            yield pool
     finally:
         _current_client_pool.reset(token)
         pool.close()

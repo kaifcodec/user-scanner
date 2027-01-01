@@ -63,12 +63,13 @@ async def check(module: ModuleType, target: str, configs: ScanConfig | None = No
         return Result.error(f"Function {func_name} not found").update(**meta)
 
     try:
-        if inspect.iscoroutinefunction(func):
-            result = await func(target)
-        else:
-            loop = asyncio.get_running_loop()
-            ctx = contextvars.copy_context()
-            result = await loop.run_in_executor(_shared_executor, ctx.run, func, target)
+        with _ensure_client_pool():
+            if inspect.iscoroutinefunction(func):
+                result = await func(target)
+            else:
+                loop = asyncio.get_running_loop()
+                ctx = contextvars.copy_context()
+                result = await loop.run_in_executor(_shared_executor, ctx.run, func, target)
     except Exception as e:
         result = Result.error(e)
 
