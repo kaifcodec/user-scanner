@@ -50,15 +50,36 @@ def test_a_siteless_pivot_survives_until_its_username_is_swept():
     assert [(p.site, p.username, p.kind) for p in pivots] == [(None, "johndoe", PivotKind.LINK)]
 
 
-def test_only_non_conflicting_hits_are_followed():
+def test_only_identity_tied_hits_are_followed():
     hits = [
         Result.taken(extra={"confidence": "confirmed"}).update(site_name="Github"),
+        Result.taken(extra={"confidence": "likely"}).update(site_name="Gitlab"),
         Result.taken(extra={"confidence": "candidate"}).update(site_name="Roblox"),
         Result.taken(extra={"confidence": "conflicting"}).update(site_name="Chess.com"),
         Result.available().update(site_name="Steam"),
     ]
 
-    assert [r.site_name for r in _followable(hits)] == ["Github", "Roblox"]
+    assert [r.site_name for r in _followable(hits)] == ["Github", "Gitlab"]
+
+
+def test_candidate_collision_with_links_is_not_followed():
+    """A candidate hit with links but no identity tie must not supply pivots for later rounds."""
+    collision = Result.taken(
+        extra={
+            "confidence": "candidate",
+            "links": "https://github.com/unrelated_stranger",
+            "email": "stranger@example.com",
+        }
+    ).update(site_name="Roblox")
+    confirmed = Result.taken(
+        extra={
+            "confidence": "confirmed",
+            "links": "https://github.com/real_target",
+        }
+    ).update(site_name="Gravatar")
+
+    followable = _followable([collision, confirmed])
+    assert [r.site_name for r in followable] == ["Gravatar"]
 
 
 def test_the_same_account_linked_twice_is_checked_once():
