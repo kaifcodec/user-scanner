@@ -18,6 +18,7 @@ from user_scanner.core.helpers import (
     get_global_timeout,
 )
 from user_scanner.core import limits
+from user_scanner.core.orchestrator import ConcurrencySlot
 from user_scanner.core.result import Result
 from user_scanner.core.terminal import scanning_description
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
@@ -71,7 +72,7 @@ async def _async_worker(
     cat_override: Optional[str] = None,
     on_start: Optional[Callable[[str], None]] = None,
 ) -> Result:
-    async with sem:
+    async with ConcurrencySlot(sem) as slot:
         site_name = get_site_name(module)
         if on_start:
             on_start(site_name)
@@ -103,7 +104,7 @@ async def _async_worker(
             if inspect.iscoroutinefunction(func):
                 result = await asyncio.wait_for(func(email, **kwargs), timeout=module_timeout)
             else:
-                result = await asyncio.wait_for(asyncio.to_thread(func, email, **kwargs), timeout=module_timeout)
+                result = await slot.run_sync(module_timeout, func, email, **kwargs)
         except asyncio.TimeoutError:
             result = Result.error(f"Module execution timed out after {module_timeout}s")
         except Exception as e:
