@@ -32,6 +32,7 @@
 | `-C, --concurrency CONC`    | Override default concurrency limit, 1 to 500                |
 | `-f, --format {csv,json,pdf}`| Select output format                                       |
 | `--no-pdf-media`            | Disable profile photo media fetching in PDF reports (conserves bandwidth on metered proxies) |
+| `--pdf-media {skip,proxy,direct}` | With `-P`, how to fetch profile photos hosted on a hostname for PDF reports. `skip` (default) leaves them out, `proxy` downloads them through the proxy (uses its bandwidth, and the proxy resolves the hostname, so private addresses cannot be filtered on this side), `direct` bypasses the proxy and exposes your real IP. No effect without `-P` |
 | `-o, --output OUTPUT`       | Save results to a file (Can be used directly without `-f`)  |
 | `-U, --update`              | Update the tool to the latest version                       |
 | `--version`                 | Print the current version                                   |
