@@ -85,9 +85,24 @@ class Status(Enum):
         return self.to_label(is_email=False)
 
 
+def _detach_from_scan(error: BaseException | None) -> None:
+    """Results outlive their scan. The frames in a traceback, and the curl handle in
+    a curl_cffi error's response, would keep connections open for as long."""
+    if error is None or error.__traceback__ is None:
+        return
+    error.__traceback__ = None
+    response = getattr(error, "response", None)
+    if response is not None and hasattr(response, "curl"):
+        response.curl = None
+    _detach_from_scan(error.__cause__)
+    _detach_from_scan(error.__context__)
+
+
 class Result:
     def __init__(self, status: Status, reason: str | Exception | None = None, **kwargs):
         self.status = status
+        if isinstance(reason, BaseException):
+            _detach_from_scan(reason)
         self.reason = reason
         self.username = None
         self.site_name = None

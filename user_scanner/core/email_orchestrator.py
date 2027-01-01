@@ -20,6 +20,7 @@ from user_scanner.core.helpers import (
 from user_scanner.core import limits
 from user_scanner.core.result import Result
 from user_scanner.core.terminal import scanning_description
+from user_scanner.core.orchestrator import _ensure_client_pool
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
 
 # Monkey-patch httpx clients to automatically use proxies for email scans
@@ -210,7 +211,8 @@ async def _run_email_module_batch_async(
 def run_email_module_batch(
     module: Union[ModuleType, List[ModuleType]], email: str, configs: ScanConfig
 ) -> List[Result]:
-    return asyncio.run(_run_email_module_batch_async(module, email, configs))
+    with _ensure_client_pool():
+        return asyncio.run(_run_email_module_batch_async(module, email, configs))
 
 
 async def _run_email_category_batch_async(
@@ -238,7 +240,8 @@ async def _run_email_category_batch_async(
 def run_email_category_batch(
     category_path: Path, email: str, configs: ScanConfig
 ) -> List[Result]:
-    return asyncio.run(_run_email_category_batch_async(category_path, email, configs))
+    with _ensure_client_pool():
+        return asyncio.run(_run_email_category_batch_async(category_path, email, configs))
 
 
 async def _run_email_full_batch_async(email: str, configs: ScanConfig) -> List[Result]:
@@ -317,4 +320,5 @@ async def _run_email_full_batch_async(email: str, configs: ScanConfig) -> List[R
     return all_results
 
 def run_email_full_batch(email: str, configs: ScanConfig) -> List[Result]:
-    return asyncio.run(_run_email_full_batch_async(email, configs))
+    with _ensure_client_pool():
+        return asyncio.run(_run_email_full_batch_async(email, configs))

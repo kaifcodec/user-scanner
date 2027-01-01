@@ -1,3 +1,4 @@
+import weakref
 import pytest
 from colorama import Fore
 
@@ -323,3 +324,24 @@ def test_extra_update_preserves_bool_and_int_values():
     res.update(extra={"is_verified": True, "follower_count": 42})
     assert res.extra["is_verified"] is True
     assert res.extra["follower_count"] == 42
+
+
+def test_result_does_not_keep_the_frames_of_its_exception():
+    class Resource:
+        pass
+
+    def fail():
+        resource = Resource()
+        refs.append(weakref.ref(resource))
+        try:
+            raise OSError("cause")
+        except OSError as e:
+            raise ValueError("failed") from e
+
+    refs: list = []
+    try:
+        fail()
+    except ValueError as e:
+        result = Result.error(e)
+    assert refs[0]() is None
+    assert result.get_reason() == "ValueError: Failed"

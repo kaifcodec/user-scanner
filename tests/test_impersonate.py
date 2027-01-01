@@ -22,8 +22,7 @@ class FakeSession:
 
 
 def _reset(monkeypatch):
-    impersonate._sessions.clear()
-    impersonate._warmed.clear()
+    impersonate._session_pool.set(impersonate.SessionPool())
     FakeSession.instances.clear()
     monkeypatch.setattr(impersonate.cffi, "Session", FakeSession)
     monkeypatch.setattr(impersonate, "get_proxy", lambda: None)
