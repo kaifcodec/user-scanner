@@ -1,6 +1,8 @@
 import contextlib
 import io
 import json
+import os
+import stat
 import sys
 import pytest
 
@@ -161,3 +163,43 @@ def test_bulk_targets_stay_inside_the_output_directory(monkeypatch, tmp_path):
     stdout = captured.getvalue()
     assert "Refusing to write scan output outside" in stdout
     assert "JSON Results saved" in stdout
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+@pytest.mark.parametrize("fmt", ["csv", "pdf"])
+def test_new_report_is_readable_by_owner_only(monkeypatch, tmp_path, fmt):
+    output = tmp_path / f"report.{fmt}"
+    _export_one_result(monkeypatch, output, fmt)
+
+    assert stat.S_IMODE(output.stat().st_mode) == 0o600
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+@pytest.mark.parametrize("fmt", ["csv", "pdf"])
+def test_existing_report_keeps_its_permissions(monkeypatch, tmp_path, fmt):
+    output = tmp_path / f"report.{fmt}"
+    output.write_text("")
+    output.chmod(0o640)
+    _export_one_result(monkeypatch, output, fmt)
+
+    assert stat.S_IMODE(output.stat().st_mode) == 0o640
+    assert output.stat().st_size > 0
+
+
+def _export_one_result(monkeypatch, output, fmt):
+    monkeypatch.setattr(
+        sys, "argv", ["user-scanner", "-u", "audit", "-f", fmt, "-o", str(output)]
+    )
+    monkeypatch.setattr(cli, "check_for_updates", lambda: None)
+    monkeypatch.setattr(cli, "print_banner", lambda: None)
+    monkeypatch.setattr(
+        cli, "run_user_full", lambda *args: [Result.taken(username="audit", site_name="Example")]
+    )
+    monkeypatch.setattr(cli.formatter, "into_pdf", lambda *args, **kwargs: b"%PDF-1.4")
+
+    previous = os.umask(0o022)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            cli.main()
+    finally:
+        os.umask(previous)

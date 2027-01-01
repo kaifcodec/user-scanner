@@ -7,6 +7,7 @@ import json
 import re
 import socket
 import sys
+import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from typing import Any, Iterator, List, Optional, Tuple, Union
@@ -35,8 +36,14 @@ except ImportError:
 try:
     from PIL import Image as PILImage  # type: ignore[import-untyped,import-not-found]
     PIL_AVAILABLE = True
+    PILImage.init()
+    # Pillow would otherwise also try EPS (Ghostscript), or ICO, which is decoded as soon as it is opened.
+    _MEDIA_IMAGE_FORMATS = [
+        f for f in ("JPEG", "PNG", "GIF", "WEBP", "AVIF", "BMP") if f in PILImage.OPEN
+    ]
 except ImportError:
     PIL_AVAILABLE = False
+    _MEDIA_IMAGE_FORMATS = []
 
 try:
     from svglib.svglib import svg2rlg  # type: ignore[import-untyped,import-not-found]
@@ -81,6 +88,9 @@ _SVG_CSS_URL_RE = re.compile(r"url\(\s*['\"]?([^)'\"\s]+)", re.IGNORECASE)
 _SVG_BLOCKED_TAGS = frozenset({"image", "feimage", "script", "foreignobject"})
 _ALLOWED_MEDIA_SCHEMES = frozenset({"http", "https"})
 _PDF_MEDIA_MODES = ("skip", "proxy", "direct")
+_MAX_MEDIA_BYTES = 10 * 1024 * 1024
+_MAX_MEDIA_PIXELS = 25_000_000
+_MAX_MEDIA_SECONDS = 30.0
 
 
 def _is_numeric_label(label: str) -> bool:
@@ -443,6 +453,30 @@ def _is_safe_svg_bytes(data: bytes) -> bool:
     return True
 
 
+def _get_bounded(
+    client: httpx.Client, url: str, headers: dict[str, str], timeout: float
+) -> Optional[httpx.Response]:
+    """GET a media URL without reading more than ``_MAX_MEDIA_BYTES`` of its body.
+
+    Compressed bodies are refused because one small network chunk can inflate to
+    many megabytes, and redirect or error bodies are not read at all.
+    """
+    deadline = time.monotonic() + max(timeout, _MAX_MEDIA_SECONDS)
+    headers = {**headers, "Accept-Encoding": "identity"}
+    with client.stream("GET", url, headers=headers) as resp:
+        kept = {k: resp.headers[k] for k in ("Location", "Content-Type") if k in resp.headers}
+        if resp.status_code != 200:
+            return httpx.Response(resp.status_code, headers=kept)
+        if resp.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+            return None
+        body = bytearray()
+        for chunk in resp.iter_raw():
+            body += chunk
+            if len(body) > _MAX_MEDIA_BYTES or time.monotonic() > deadline:
+                return None
+        return httpx.Response(200, headers=kept, content=bytes(body))
+
+
 def _fetch_validated_hop(
     target: _ValidatedMediaTarget,
     headers: dict[str, str],
@@ -470,7 +504,7 @@ def _fetch_validated_hop(
             follow_redirects=False,
             trust_env=False,
         ) as client:
-            return client.get(target.url, headers=headers)
+            return _get_bounded(client, target.url, headers, timeout)
 
     transport = _PinnedMediaTransport(target)
     # Pass proxy=None explicitly so email_orchestrator's httpx.Client patch never injects one.
@@ -481,7 +515,7 @@ def _fetch_validated_hop(
         follow_redirects=False,
         trust_env=False,
     ) as client:
-        return client.get(target.url, headers=headers)
+        return _get_bounded(client, target.url, headers, timeout)
 
 
 def _fetch_and_resize_image(
@@ -520,7 +554,7 @@ def _fetch_and_resize_image(
                 allow_proxy_dns=via_proxy,
             )
             if resp is None:
-                return None, (proxy is not None and not target.is_ip_literal)
+                return None, (proxy is not None and not via_proxy and not target.is_ip_literal)
 
             if resp.is_redirect:
                 location = resp.headers.get("Location")
@@ -549,7 +583,10 @@ def _fetch_and_resize_image(
             except Exception:
                 pass
 
-        img_raw = PILImage.open(io.BytesIO(resp.content))
+        img_raw = PILImage.open(io.BytesIO(resp.content), formats=_MEDIA_IMAGE_FORMATS)
+        # The size comes from the header, so this runs before any pixel is decoded.
+        if img_raw.width * img_raw.height > _MAX_MEDIA_PIXELS:
+            return None, False
         img = img_raw.convert("RGB")
 
         # Crop to 1:1 square

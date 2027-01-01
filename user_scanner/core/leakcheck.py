@@ -50,7 +50,7 @@ def check_leakcheck_permission(target: str) -> bool:
     print(
         f"    By proceeding, the identifier '{C}{safe_target}{Y}' will be sent to their public API."
     )
-    print(f"    They may log queries. We are not responsible for their data handling.{X}")
+    print(f"    LeakCheck states that it does not store queries: https://leakcheck.io/privacy{X}")
 
     while True:
         try:

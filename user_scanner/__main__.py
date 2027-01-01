@@ -39,7 +39,7 @@ from user_scanner.core.helpers import (
     EMAIL_DOMAIN_SCOPES,
     parse_email_domain_scopes,
 )
-from user_scanner.core.output_path import export_path_for_target
+from user_scanner.core.output_path import export_path_for_target, owner_only_opener
 from user_scanner.core.orchestrator import (
     run_user_category,
     run_user_full,
@@ -806,7 +806,7 @@ def main():
                         version=version_str,
                         proxy_media=args.pdf_media,
                     )
-                    with open(t_output, "wb") as f:
+                    with open(t_output, "wb", opener=owner_only_opener) as f:
                         f.write(pdf_bytes)
                     print(G + f"\n[+] PDF report saved to {t_output}" + Style.RESET_ALL)
                 except ImportError as e:
@@ -861,7 +861,7 @@ def main():
 
                 content_csv = formatter.into_csv(t_results, include_header=not has_content)
 
-                with open(t_output, "a", encoding="utf-8") as f:
+                with open(t_output, "a", encoding="utf-8", opener=owner_only_opener) as f:
                     if has_content:
                         f.write("\n")
                     f.write(content_csv)
