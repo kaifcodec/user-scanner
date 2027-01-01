@@ -4,6 +4,8 @@ import difflib
 import json
 import logging
 import os
+import anyio
+import anyio.lowlevel
 import mcp.types as types
 from typing import Any
 
@@ -55,23 +57,26 @@ async def _run_in_thread(func: Any, *args: Any) -> Any:
     this awaits the thread to completion before propagating CancelledError.
     This guarantees that the thread finishes while context managers
     (stdout redirection) and scan settings (proxies, locks) remain active.
+
+    The MCP server cancels requests through an anyio cancel scope, which cancels
+    the task again on every event loop iteration until it exits. The shielded
+    scope holds that back while waiting, so the wait does not spin a CPU core.
     """
     loop = asyncio.get_running_loop()
     fut = loop.run_in_executor(None, func, *args)
     cancelled = False
-    while True:
-        try:
-            res = await asyncio.shield(fut)
-            if cancelled:
-                raise asyncio.CancelledError()
-            return res
-        except asyncio.CancelledError:
-            cancelled = True
-            task = asyncio.current_task()
-            if task and hasattr(task, "uncancel"):
-                task.uncancel()
-            if fut.done():
-                raise
+    with anyio.CancelScope(shield=True):
+        while not fut.done():
+            try:
+                await asyncio.wait([fut])
+            except asyncio.CancelledError:
+                cancelled = True
+    fut.exception()  # Mark a worker error as retrieved even if cancellation wins below.
+    if cancelled:
+        raise asyncio.CancelledError()
+    # Deliver a cancellation that the shield held back.
+    await anyio.lowlevel.checkpoint_if_cancelled()
+    return fut.result()
 
 
 def _module_names(is_email: bool, no_nsfw: bool) -> list[str]:
