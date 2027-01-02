@@ -45,7 +45,6 @@ LOUD_MODULES: Dict[str, List[str]] = {
         "heyjapan",
         "bnrlanguages",
         "bunpo",
-        "hellochinese",
         "hanzii",
         "programminghub",
         "talkpal",

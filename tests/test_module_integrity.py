@@ -116,3 +116,26 @@ def test_no_duplicate_show_urls_in_user_scan():
         "Duplicate target show_url patterns found across user_scan modules:\n"
         + "\n".join(f"  - '{url}': {', '.join(paths)}" for url, paths in duplicates.items())
     )
+
+
+def test_email_scan_modules_do_not_target_plaintext_http():
+    """
+    Email scans send the target address to the service, so an active module must
+    not use a plaintext HTTP endpoint that exposes the address on the network.
+    """
+    root = _get_project_root()
+    base_dir = root / "user_scanner" / "email_scan"
+    offenders = []
+
+    for path in sorted(base_dir.rglob("*.py")):
+        if path.name.startswith("__"):
+            continue
+        source = path.read_text(encoding="utf-8", errors="ignore")
+        for lineno, line in enumerate(source.splitlines(), 1):
+            if "http://" in line:
+                offenders.append(f"{path.relative_to(base_dir).as_posix()}:{lineno}")
+
+    assert not offenders, (
+        "Plaintext HTTP endpoints found in email_scan modules:\n"
+        + "\n".join(f"  - {location}" for location in offenders)
+    )
